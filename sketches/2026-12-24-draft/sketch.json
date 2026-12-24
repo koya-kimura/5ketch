@@ -1,0 +1,11 @@
+{
+  "id": "2026-12-24-draft",
+  "title": "DRAFT_02",
+  "createdAt": "2026-12-24",
+  "tags": ["draft"],
+  "license": "ARR",
+  "public": false,
+  "showCode": true,
+  "libraries": [],
+  "files": ["sketch.js"]
+}

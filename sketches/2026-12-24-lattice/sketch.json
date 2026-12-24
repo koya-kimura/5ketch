@@ -1,0 +1,11 @@
+{
+  "id": "2026-12-24-lattice",
+  "title": "LATTICE_01",
+  "createdAt": "2026-12-24",
+  "tags": ["grid", "generative"],
+  "license": "MIT",
+  "public": true,
+  "showCode": true,
+  "libraries": ["easing"],
+  "files": ["sketch.js", "lattice.js"]
+}

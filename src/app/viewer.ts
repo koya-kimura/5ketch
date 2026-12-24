@@ -1,0 +1,235 @@
+import { buildReadOnlyCode } from './code-view';
+import { fetchSketchCode } from './data';
+import { Drawer } from './drawer';
+import { buildThemePanel } from './theme';
+import { createSketchFrame, el, licenseInfo, previewUrl, showToast } from './util';
+import type { SketchSummary, View } from './types';
+
+export interface ViewerOptions {
+  sketch: SketchSummary | null;
+  local?: boolean;
+}
+
+export function mountViewer({ sketch, local = false }: ViewerOptions): View {
+  const drawer = new Drawer();
+  const setBtn = el('button', { class: 'h-btn', type: 'button', title: 'Colors', 'data-drawer': 'set' }, 'SET');
+  setBtn.addEventListener('click', () => drawer.toggle('set', 'SET', buildThemePanel));
+  drawer.onChange = (name) => setBtn.classList.toggle('active', name === 'set');
+
+  if (!sketch) {
+    const back = el('a', { class: 'h-btn', href: '#/', title: 'Back to gallery' }, '← GRID');
+    const header = el(
+      'header',
+      { class: 'header' },
+      el('div', { class: 'header-group left' }, back, el('span', { class: 'header-title' }, 'NOT FOUND')),
+      el('div', { class: 'header-group right' }, setBtn),
+    );
+    const body = el(
+      'div',
+      { class: 'message-view' },
+      el('div', {}, 'NO SUCH SKETCH'),
+      el('a', { class: 'h-btn', href: '#/' }, '← GRID'),
+    );
+    return {
+      el: el('div', {}, header, el('main', { class: 'workspace' }, body), drawer.el),
+      destroy: () => drawer.destroy(),
+    };
+  }
+
+  const current = sketch;
+  const license = licenseInfo(current.license);
+
+  const left = el(
+    'div',
+    { class: 'header-group left' },
+    el('a', { class: 'h-btn', href: '#/', title: 'Back to gallery' }, '← GRID'),
+    el('span', { class: 'header-title', title: current.title }, current.title),
+    local && !current.public ? el('span', { class: 'count' }, 'DRAFT') : null,
+  );
+
+  const right = el('div', { class: 'header-group right' });
+
+  let codeOpen = false;
+  let codePanel: HTMLElement | null = null;
+  let codeBody: HTMLElement | null = null;
+  let codeTabs: HTMLElement | null = null;
+  let activeCodeFile = current.files[0] ?? 'sketch.js';
+  let codeRequest = 0;
+  const codeCache = new Map<string, string>();
+
+  function renderCodeTabs(): void {
+    if (!codeTabs) return;
+    codeTabs.replaceChildren();
+    for (const file of current.files) {
+      const tab = el(
+        'button',
+        {
+          class: `ro-tab${file === activeCodeFile ? ' active' : ''}`,
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(file === activeCodeFile),
+          title: file,
+        },
+        file,
+      );
+      tab.addEventListener('click', () => void selectCodeFile(file));
+      codeTabs.append(tab);
+    }
+  }
+
+  async function selectCodeFile(name: string): Promise<void> {
+    if (!codeBody) return;
+    activeCodeFile = name;
+    renderCodeTabs();
+    codeRequest += 1;
+    const requestId = codeRequest;
+    const body = codeBody;
+    body.replaceChildren(el('div', { class: 'code-note' }, 'LOADING'));
+    try {
+      let code = codeCache.get(name);
+      if (code === undefined) {
+        code = await fetchSketchCode(current.id, name);
+        codeCache.set(name, code);
+      }
+      if (requestId !== codeRequest) return;
+      body.replaceChildren(buildReadOnlyCode(code));
+    } catch {
+      if (requestId !== codeRequest) return;
+      body.replaceChildren(el('div', { class: 'code-note' }, 'ERR'));
+    }
+  }
+
+  function openCodePanel(): void {
+    codeTabs = el('div', { class: 'code-panel-tabs', role: 'tablist', 'aria-label': 'Files' });
+    codeBody = el('div', { class: 'code-body' });
+    const closeBtn = el(
+      'button',
+      { class: 'code-panel-close', type: 'button', title: 'Close code', 'aria-label': 'Close code', onclick: () => toggleCode(false) },
+      '×',
+    );
+    codePanel = el(
+      'aside',
+      { class: 'code-panel', 'aria-label': 'Source code (read-only)' },
+      el(
+        'div',
+        { class: 'code-panel-header' },
+        codeTabs,
+        el('span', { class: 'ro-tag', title: 'Read-only' }, 'RO'),
+        closeBtn,
+      ),
+      codeBody,
+    );
+    viewEl.append(codePanel);
+    void selectCodeFile(activeCodeFile);
+  }
+
+  function closeCodePanel(): void {
+    codeRequest += 1;
+    codePanel?.remove();
+    codePanel = null;
+    codeBody = null;
+    codeTabs = null;
+  }
+
+  let codeBtn: HTMLButtonElement | null = null;
+  function toggleCode(next?: boolean): void {
+    const wanted = next ?? !codeOpen;
+    if (wanted === codeOpen) return;
+    codeOpen = wanted;
+    codeBtn?.classList.toggle('active', codeOpen);
+    if (codeOpen) openCodePanel();
+    else closeCodePanel();
+  }
+
+  if (current.showCode) {
+    codeBtn = el(
+      'button',
+      { class: 'h-btn accent-outline', type: 'button', title: 'View source (read-only)', 'aria-pressed': 'false' },
+      'CODE',
+    );
+    codeBtn.addEventListener('click', () => toggleCode());
+    right.append(codeBtn);
+  }
+
+  if (local) {
+    right.append(
+      el(
+        'a',
+        {
+          class: 'h-btn accent-outline',
+          href: `#/edit/${encodeURIComponent(current.id)}`,
+          title: 'Open in editor',
+        },
+        'EDIT',
+      ),
+    );
+  }
+
+  const fullBtn = el('button', { class: 'h-btn', type: 'button', title: 'Fullscreen' }, 'FULL');
+  right.append(fullBtn);
+  right.append(setBtn);
+
+  if (license.url) {
+    right.append(
+      el(
+        'a',
+        {
+          class: 'license-badge',
+          href: license.url,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: `${license.name} (opens license)`,
+        },
+        license.short,
+      ),
+    );
+  } else {
+    right.append(el('span', { class: 'license-badge', title: license.name }, license.short));
+  }
+
+  const header = el('header', { class: 'header' }, left, right);
+
+  const frame = createSketchFrame(current.title);
+  frame.classList.add('viewer-frame');
+  frame.src = previewUrl(current.previewUrl);
+
+  const hud = el('div', { class: 'preview-hud' });
+  if (local && !current.public) hud.append(el('span', { class: 'hud-item on' }, 'DRAFT'));
+  hud.append(el('span', { class: 'hud-item', title: 'Created' }, current.createdAt));
+  if (current.tags.length > 0) {
+    hud.append(
+      el('span', { class: 'hud-item', title: current.tags.join(', ') }, current.tags.map((tag) => `#${tag}`).join(' ')),
+    );
+  }
+  hud.append(el('span', { class: 'hud-item', title: license.name }, license.name));
+
+  const viewEl = el('section', { class: 'viewer-view' }, frame, hud);
+
+  fullBtn.addEventListener('click', () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    if (viewEl.requestFullscreen) {
+      void viewEl.requestFullscreen().catch(() => showToast('FULL_ERR'));
+    } else {
+      showToast('FULL_ERR');
+    }
+  });
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && codeOpen && !drawer.current) toggleCode(false);
+  };
+  window.addEventListener('keydown', onKeyDown);
+
+  const rootEl = el('div', {}, header, el('main', { class: 'workspace' }, viewEl), drawer.el);
+
+  return {
+    el: rootEl,
+    destroy() {
+      window.removeEventListener('keydown', onKeyDown);
+      codeRequest += 1;
+      drawer.destroy();
+    },
+  };
+}

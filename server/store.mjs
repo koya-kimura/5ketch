@@ -1,0 +1,579 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DEFAULT_LICENSE } from '../shared/licenses.mjs';
+import { manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
+import {
+  ASSET_EXTS,
+  isAssetName,
+  isCodeFileName,
+  isHttpUrl,
+  isJsFileName,
+  isLibId,
+  isLibFileName,
+  isSketchId,
+  localLibFileName,
+  makeSketchId,
+  normalizeMeta,
+  normalizeRegistry,
+  sanitizeAssetName,
+  sanitizeCodeFileName,
+  sanitizeLibFileName,
+  sanitizeLibraryId,
+  libraryNameFromUrl,
+  todayString,
+} from '../shared/validate.mjs';
+
+export const LIMITS = {
+  codeBytes: 1_000_000,
+  assetBytes: 20_000_000,
+  libBytes: 8_000_000,
+};
+
+export class StoreError extends Error {
+  /**
+   * @param {number} status
+   * @param {string} code
+   * @param {string} [message]
+   */
+  constructor(status, code, message = code) {
+    super(message);
+    this.name = 'StoreError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const DEFAULT_SKETCH = `// 5ketch — p5 global mode (no import/export needed)
+function setup() {
+  createCanvas(windowWidth, windowHeight);
+}
+
+function draw() {
+  background(13);
+}
+
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+}
+`;
+
+/** @param {string} root */
+function realRootOf(root) {
+  return fs.existsSync(root) ? fs.realpathSync(root) : root;
+}
+
+/**
+ * Resolve path segments under rootDir and reject anything that is not strictly
+ * inside rootDir (.., absolute paths, separators, null bytes, symlinks).
+ * @param {string} rootDir
+ * @param {...string} segments
+ */
+export function resolveInside(rootDir, ...segments) {
+  const root = path.resolve(rootDir);
+  const realRoot = realRootOf(root);
+  for (const segment of segments) {
+    if (
+      typeof segment !== 'string' ||
+      segment.length === 0 ||
+      segment === '.' ||
+      segment === '..' ||
+      segment.includes('/') ||
+      segment.includes('\\') ||
+      segment.includes('\0')
+    ) {
+      throw new StoreError(400, 'BAD_PATH', `Invalid path segment: ${String(segment)}`);
+    }
+  }
+  const target = path.resolve(root, ...segments);
+  if (target !== root && !target.startsWith(root + path.sep)) {
+    throw new StoreError(400, 'BAD_PATH', 'Path escapes root');
+  }
+  let current = root;
+  for (let i = 0; i < segments.length; i += 1) {
+    current = path.join(current, segments[i]);
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch {
+      continue; // does not exist yet: remaining components cannot exist either
+    }
+    if (stat.isSymbolicLink()) {
+      throw new StoreError(400, 'BAD_PATH', 'Symlinks are not allowed');
+    }
+    const real = fs.realpathSync(current);
+    if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
+      throw new StoreError(400, 'BAD_PATH', 'Path escapes root');
+    }
+    if (i < segments.length - 1 && !stat.isDirectory()) {
+      throw new StoreError(400, 'BAD_PATH', 'Parent path is not a directory');
+    }
+  }
+  return target;
+}
+
+/** @param {string} file @param {string | Buffer} data */
+function writeFileAtomic(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  fs.writeFileSync(tmp, data);
+  fs.renameSync(tmp, file);
+}
+
+/** @param {string} file @param {unknown} value */
+function writeJsonAtomic(file, value) {
+  writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function defaultRegistry() {
+  return {
+    libraries: [
+      { id: 'p5', name: 'p5.js', src: 'libs/p5.min.js', version: '1.11.13', builtin: true },
+    ],
+  };
+}
+
+/** @param {string} root */
+export function readRegistry(root) {
+  const registryFile = resolveInside(root, 'libs', 'registry.json');
+  if (!fs.existsSync(registryFile)) return normalizeRegistry(defaultRegistry());
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(registryFile, 'utf8'));
+  } catch {
+    throw new StoreError(500, 'BAD_REGISTRY', 'libs/registry.json is not valid JSON');
+  }
+  return normalizeRegistry(raw);
+}
+
+/** @param {string} root @param {unknown} registry */
+function writeRegistry(root, registry) {
+  const registryFile = resolveInside(root, 'libs', 'registry.json');
+  writeJsonAtomic(registryFile, normalizeRegistry(registry));
+}
+
+/** @param {string} root */
+export function listSketchIds(root) {
+  const sketchesDir = resolveInside(root, 'sketches');
+  if (!fs.existsSync(sketchesDir)) return [];
+  const ids = [];
+  for (const entry of fs.readdirSync(sketchesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !isSketchId(entry.name)) continue;
+    const metaFile = resolveInside(root, 'sketches', entry.name, 'sketch.json');
+    try {
+      if (fs.lstatSync(metaFile).isFile()) ids.push(entry.name);
+    } catch {
+      // not a sketch directory
+    }
+  }
+  return ids.sort();
+}
+
+/** @param {string} root @param {string} id */
+function writeSketchMeta(root, meta) {
+  const metaFile = resolveInside(root, 'sketches', meta.id, 'sketch.json');
+  writeJsonAtomic(metaFile, meta);
+}
+
+/** @param {string} root @param {string} id */
+export function readSketchMeta(root, id) {
+  if (!isSketchId(id)) throw new StoreError(400, 'BAD_SKETCH_ID', 'Invalid sketch id');
+  const dir = resolveInside(root, 'sketches', id);
+  let dirStat;
+  try {
+    dirStat = fs.lstatSync(dir);
+  } catch {
+    throw new StoreError(404, 'SKETCH_NOT_FOUND', `Sketch not found: ${id}`);
+  }
+  if (!dirStat.isDirectory()) throw new StoreError(404, 'SKETCH_NOT_FOUND', `Sketch not found: ${id}`);
+  const metaFile = resolveInside(root, 'sketches', id, 'sketch.json');
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+  } catch (error) {
+    if (error && /** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') {
+      throw new StoreError(404, 'SKETCH_NOT_FOUND', `Sketch has no sketch.json: ${id}`);
+    }
+    throw new StoreError(500, 'BAD_META', `sketch.json is invalid: ${id}`);
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    throw new StoreError(500, 'BAD_META', `sketch.json is invalid: ${id}`);
+  }
+  return normalizeMeta(parsed, {
+    id,
+    files: Array.isArray(parsed.files) ? parsed.files : undefined,
+  });
+}
+
+/**
+ * @param {string} root
+ * @param {string} id
+ */
+export function getSketchDetail(root, id) {
+  const meta = readSketchMeta(root, id);
+  /** @type {Record<string, string>} */
+  const files = {};
+  for (const name of meta.files) {
+    if (!isCodeFileName(name)) continue;
+    const file = resolveInside(root, 'sketches', id, name);
+    try {
+      const stat = fs.lstatSync(file);
+      files[name] = stat.isFile() ? fs.readFileSync(file, 'utf8') : '';
+    } catch {
+      files[name] = '';
+    }
+  }
+  return { meta, files, assets: listAssets(root, id) };
+}
+
+/**
+ * @param {string} root
+ * @param {{ title?: string, date?: Date }} [options]
+ */
+export function createSketch(root, { title = '', date = new Date() } = {}) {
+  const existingIds = new Set(listSketchIds(root));
+  const id = makeSketchId(title, existingIds, date);
+  const sketchesDir = resolveInside(root, 'sketches');
+  fs.mkdirSync(sketchesDir, { recursive: true });
+  const dir = resolveInside(root, 'sketches', id);
+  fs.mkdirSync(dir);
+  fs.mkdirSync(resolveInside(root, 'sketches', id, 'assets'));
+
+  let template = DEFAULT_SKETCH;
+  try {
+    const templateFile = resolveInside(root, 'sketches', '_template', 'sketch.js');
+    if (fs.existsSync(templateFile) && fs.lstatSync(templateFile).isFile()) {
+      template = fs.readFileSync(templateFile, 'utf8');
+    }
+  } catch {
+    // fall back to embedded template
+  }
+
+  const meta = normalizeMeta(
+    {
+      title: typeof title === 'string' && title.trim() ? title.trim() : 'untitled',
+      createdAt: todayString(date),
+      tags: [],
+      license: DEFAULT_LICENSE,
+      public: false,
+      showCode: true,
+      libraries: [],
+      files: ['sketch.js'],
+    },
+    { id, date },
+  );
+  writeFileAtomic(resolveInside(root, 'sketches', id, 'sketch.js'), template);
+  writeSketchMeta(root, meta);
+  return getSketchDetail(root, id);
+}
+
+/**
+ * Update metadata. `files` and `id` are owned by the file APIs and never changed here.
+ * @param {string} root
+ * @param {string} id
+ * @param {Record<string, unknown>} input
+ */
+export function saveSketchMeta(root, id, input) {
+  const existing = readSketchMeta(root, id);
+  const registry = readRegistry(root);
+  const known = new Set(registry.libraries.map((entry) => entry.id));
+  const next = normalizeMeta(
+    { ...existing, ...(input && typeof input === 'object' ? input : {}), files: existing.files },
+    { id, existing },
+  );
+  // p5 is implicit (always first) and unknown ids are dropped.
+  next.libraries = next.libraries.filter((libId) => libId !== 'p5' && known.has(libId));
+  writeSketchMeta(root, next);
+  return next;
+}
+
+/** @param {string} root @param {string} id */
+export function deleteSketch(root, id) {
+  const meta = readSketchMeta(root, id);
+  const dir = resolveInside(root, 'sketches', meta.id);
+  fs.rmSync(dir, { recursive: true, force: false });
+}
+
+/**
+ * @param {string} root
+ * @param {string} id
+ * @param {string} name
+ * @returns {Buffer}
+ */
+function readSketchFileBuffer(root, id, name) {
+  const file = resolveInside(root, 'sketches', id, name);
+  try {
+    if (!fs.lstatSync(file).isFile()) throw new StoreError(404, 'FILE_NOT_FOUND');
+    return fs.readFileSync(file);
+  } catch (error) {
+    if (error instanceof StoreError) throw error;
+    throw new StoreError(404, 'FILE_NOT_FOUND', `File not found: ${name}`);
+  }
+}
+
+/**
+ * @param {string} root
+ * @param {string} id
+ * @param {string} name
+ * @param {string} content
+ */
+export function saveSketchFile(root, id, name, content) {
+  if (!isCodeFileName(name)) throw new StoreError(400, 'BAD_FILE_NAME', 'Invalid code file name');
+  const meta = readSketchMeta(root, id);
+  if (!meta.files.includes(name)) throw new StoreError(404, 'FILE_NOT_FOUND', `Not a tab: ${name}`);
+  if (typeof content !== 'string') throw new StoreError(400, 'BAD_CONTENT', 'Content must be text');
+  if (Buffer.byteLength(content) > LIMITS.codeBytes) throw new StoreError(413, 'TOO_LARGE', 'File is too large');
+  writeFileAtomic(resolveInside(root, 'sketches', id, name), content);
+  return { ok: true };
+}
+
+/**
+ * @param {string} root
+ * @param {string} id
+ * @param {{ name?: string, content?: string }} [options]
+ */
+export function createSketchFile(root, id, { name, content } = {}) {
+  const meta = readSketchMeta(root, id);
+  let fileName = name;
+  if (fileName === undefined || fileName === null || fileName === '') {
+    let n = 1;
+    do {
+      fileName = `tab_${n}.js`;
+      n += 1;
+    } while (meta.files.includes(fileName) || fs.existsSync(resolveInside(root, 'sketches', id, fileName)));
+  }
+  if (!isCodeFileName(fileName)) throw new StoreError(400, 'BAD_FILE_NAME', 'Invalid code file name');
+  const target = resolveInside(root, 'sketches', id, fileName);
+  if (meta.files.includes(fileName) || fs.existsSync(target)) {
+    throw new StoreError(409, 'FILE_EXISTS', `File already exists: ${fileName}`);
+  }
+  const text = typeof content === 'string' ? content : `// ${fileName}\n`;
+  if (Buffer.byteLength(text) > LIMITS.codeBytes) throw new StoreError(413, 'TOO_LARGE', 'File is too large');
+  writeFileAtomic(target, text);
+  meta.files.push(fileName);
+  writeSketchMeta(root, meta);
+  return { meta, name: fileName, content: text };
+}
+
+/**
+ * @param {string} root
+ * @param {string} id
+ * @param {string} name
+ * @param {string} to
+ */
+export function renameSketchFile(root, id, name, to) {
+  if (!isCodeFileName(name) || !isCodeFileName(to)) {
+    throw new StoreError(400, 'BAD_FILE_NAME', 'Invalid code file name');
+  }
+  const meta = readSketchMeta(root, id);
+  const index = meta.files.indexOf(name);
+  if (index === -1) throw new StoreError(404, 'FILE_NOT_FOUND', `Not a tab: ${name}`);
+  if (name === to) return meta;
+  if (meta.files.includes(to)) throw new StoreError(409, 'FILE_EXISTS', `File already exists: ${to}`);
+  const fromPath = resolveInside(root, 'sketches', id, name);
+  const toPath = resolveInside(root, 'sketches', id, to);
+  if (fs.existsSync(toPath)) throw new StoreError(409, 'FILE_EXISTS', `File already exists: ${to}`);
+  try {
+    if (!fs.lstatSync(fromPath).isFile()) throw new StoreError(404, 'FILE_NOT_FOUND');
+    fs.renameSync(fromPath, toPath);
+  } catch (error) {
+    if (error instanceof StoreError) throw error;
+    throw new StoreError(404, 'FILE_NOT_FOUND', `File not found: ${name}`);
+  }
+  meta.files[index] = to;
+  writeSketchMeta(root, meta);
+  return meta;
+}
+
+/** @param {string} root @param {string} id @param {string} name */
+export function deleteSketchFile(root, id, name) {
+  if (!isCodeFileName(name)) throw new StoreError(400, 'BAD_FILE_NAME', 'Invalid code file name');
+  const meta = readSketchMeta(root, id);
+  const index = meta.files.indexOf(name);
+  if (index === -1) throw new StoreError(404, 'FILE_NOT_FOUND', `Not a tab: ${name}`);
+  if (meta.files.length <= 1) throw new StoreError(409, 'LAST_FILE', 'A sketch needs at least one file');
+  meta.files.splice(index, 1);
+  const file = resolveInside(root, 'sketches', id, name);
+  try {
+    fs.unlinkSync(file);
+  } catch (error) {
+    if (!(error && /** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT')) throw error;
+  }
+  writeSketchMeta(root, meta);
+  return meta;
+}
+
+/** @param {string} root @param {string} id */
+export function listAssets(root, id) {
+  const dir = resolveInside(root, 'sketches', id, 'assets');
+  if (!fs.existsSync(dir)) return [];
+  const assets = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !isAssetName(entry.name)) continue;
+    try {
+      const stat = fs.lstatSync(resolveInside(root, 'sketches', id, 'assets', entry.name));
+      if (stat.isFile()) assets.push({ name: entry.name, path: `assets/${entry.name}`, size: stat.size });
+    } catch {
+      // ignore disappearing entries
+    }
+  }
+  return assets.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * @param {string} root
+ * @param {string} id
+ * @param {string} originalName
+ * @param {Buffer} buffer
+ */
+export function uploadAsset(root, id, originalName, buffer) {
+  readSketchMeta(root, id); // sketch must exist
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new StoreError(400, 'EMPTY_FILE', 'Empty upload');
+  if (buffer.length > LIMITS.assetBytes) throw new StoreError(413, 'TOO_LARGE', 'Asset is too large');
+  const safeName = sanitizeAssetName(originalName);
+  if (isJsFileName(safeName)) throw new StoreError(415, 'USE_CODE_UPLOAD', 'JS files are added as code tabs');
+  const ext = path.extname(safeName).toLowerCase();
+  if (!isAssetName(safeName) || !ASSET_EXTS.includes(ext)) {
+    throw new StoreError(415, 'UNSUPPORTED_TYPE', `Unsupported asset type: ${ext || safeName}`);
+  }
+  const assetsDir = resolveInside(root, 'sketches', id, 'assets');
+  fs.mkdirSync(assetsDir, { recursive: true });
+  let finalName = safeName;
+  let n = 2;
+  while (fs.existsSync(resolveInside(root, 'sketches', id, 'assets', finalName))) {
+    const stem = safeName.slice(0, safeName.length - ext.length).slice(0, 74);
+    finalName = `${stem}-${n}${ext}`;
+    n += 1;
+  }
+  writeFileAtomic(resolveInside(root, 'sketches', id, 'assets', finalName), buffer);
+  return { name: finalName, path: `assets/${finalName}`, size: buffer.length };
+}
+
+/** @param {string} root @param {string} id @param {string} name */
+export function deleteAsset(root, id, name) {
+  readSketchMeta(root, id);
+  if (!isAssetName(name)) throw new StoreError(400, 'BAD_ASSET_NAME', 'Invalid asset name');
+  const file = resolveInside(root, 'sketches', id, 'assets', name);
+  let stat;
+  try {
+    stat = fs.lstatSync(file);
+  } catch {
+    throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${name}`);
+  }
+  if (!stat.isFile()) throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${name}`);
+  fs.unlinkSync(file);
+}
+
+/**
+ * Register or update a local library file from an upload.
+ * @param {string} root
+ * @param {string} originalName
+ * @param {Buffer} buffer
+ */
+export function addLocalLibrary(root, originalName, buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new StoreError(400, 'EMPTY_FILE', 'Empty upload');
+  if (buffer.length > LIMITS.libBytes) throw new StoreError(413, 'TOO_LARGE', 'Library is too large');
+  const fileName = sanitizeLibFileName(originalName);
+  if (!isLibFileName(fileName)) throw new StoreError(400, 'BAD_FILE_NAME', 'Invalid library file name');
+  const registry = readRegistry(root);
+  const existing = registry.libraries.find((entry) => entry.src === `libs/${fileName}`) || null;
+  if (existing && existing.builtin) {
+    throw new StoreError(409, 'RESERVED_NAME', 'Built-in library files cannot be overwritten');
+  }
+  const target = resolveInside(root, 'libs', fileName);
+  if (existing) {
+    writeFileAtomic(target, buffer);
+    return { registry, entry: existing, updated: true };
+  }
+  const id = sanitizeLibraryId(fileName, new Set(registry.libraries.map((entry) => entry.id)));
+  const entry = { id, name: fileName, src: `libs/${fileName}`, version: 'local', builtin: false };
+  writeFileAtomic(target, buffer);
+  registry.libraries.push(entry);
+  writeRegistry(root, registry);
+  return { registry: normalizeRegistry(registry), entry, updated: false };
+}
+
+/**
+ * @param {string} root
+ * @param {string} url
+ * @param {string} [name]
+ */
+export function addRemoteLibrary(root, url, name = '') {
+  const value = typeof url === 'string' ? url.trim() : '';
+  if (!isHttpUrl(value)) throw new StoreError(400, 'BAD_URL', 'URL must start with http:// or https://');
+  const parsed = new URL(value);
+  if (parsed.username || parsed.password) throw new StoreError(400, 'BAD_URL', 'Credentials in URL are not allowed');
+  const registry = readRegistry(root);
+  const displayName = (typeof name === 'string' && name.trim() ? name.trim() : libraryNameFromUrl(value)).slice(0, 80);
+  const id = sanitizeLibraryId(displayName || 'library', new Set(registry.libraries.map((entry) => entry.id)));
+  const entry = { id, name: displayName || 'library', url: value, builtin: false };
+  registry.libraries.push(entry);
+  writeRegistry(root, registry);
+  return { registry: normalizeRegistry(registry), entry };
+}
+
+/**
+ * @param {string} root
+ * @param {string} id
+ */
+export function removeLibrary(root, id) {
+  if (!isLibId(id)) throw new StoreError(400, 'BAD_LIB_ID', 'Invalid library id');
+  const registry = readRegistry(root);
+  const entry = registry.libraries.find((item) => item.id === id);
+  if (!entry) throw new StoreError(404, 'LIB_NOT_FOUND', `Library not found: ${id}`);
+  if (entry.builtin) throw new StoreError(403, 'BUILTIN_LIBRARY', 'Built-in libraries cannot be removed');
+  registry.libraries = registry.libraries.filter((item) => item.id !== id);
+  if (entry.src) {
+    const fileName = localLibFileName(entry.src);
+    const stillUsed = registry.libraries.some((item) => item.src === entry.src);
+    if (fileName && !stillUsed) {
+      try {
+        const file = resolveInside(root, 'libs', fileName);
+        if (fs.lstatSync(file).isFile()) fs.unlinkSync(file);
+      } catch {
+        // already gone
+      }
+    }
+  }
+  writeRegistry(root, registry);
+
+  // Remove the library id from every sketch that had it enabled.
+  for (const sketchId of listSketchIds(root)) {
+    let meta;
+    try {
+      meta = readSketchMeta(root, sketchId);
+    } catch {
+      continue;
+    }
+    if (!meta.libraries.includes(id)) continue;
+    meta.libraries = meta.libraries.filter((libId) => libId !== id);
+    writeSketchMeta(root, meta);
+  }
+  return normalizeRegistry(registry);
+}
+
+/**
+ * @param {string} root
+ * @param {{ mode?: 'dev' | 'public' }} [options]
+ */
+export function buildManifest(root, { mode = 'dev' } = {}) {
+  const sketches = [];
+  for (const id of listSketchIds(root)) {
+    const meta = readSketchMeta(root, id);
+    if (mode === 'public' && !meta.public) continue;
+    const previewUrl =
+      mode === 'public' ? `sketches/${id}/index.html` : `sketches/${id}/__preview.html`;
+    sketches.push(manifestEntry(meta, { previewUrl }));
+  }
+  sketches.sort(sortManifest);
+  return { sketches };
+}
+
+/** @param {string} root @param {string} id */
+export function buildRuntimePreviewHtml(root, id) {
+  const meta = readSketchMeta(root, id);
+  const registry = readRegistry(root);
+  const libs = runtimeLibs(registry, meta.libraries);
+  return renderRuntimeHtml({ title: meta.title, libraries: libs, files: meta.files });
+}
+
+export { readSketchFileBuffer };

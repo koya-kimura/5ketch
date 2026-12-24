@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  isSketchId,
+  isCodeFileName,
+  isLibId,
+  isLibFileName,
+  isAssetName,
+  isDateString,
+  sanitizeAssetName,
+  sanitizeCodeFileName,
+  sanitizeLibFileName,
+  sanitizeLibraryId,
+  slugify,
+  makeSketchId,
+  normalizeMeta,
+  normalizeRegistry,
+  libraryNameFromUrl,
+} from '../shared/validate.mjs';
+import { runtimeLibs, renderRuntimeHtml } from '../shared/runtime.mjs';
+
+test('id and file name validators reject traversal and malformed names', () => {
+  assert.equal(isSketchId('2026-12-24-lattice'), true);
+  assert.equal(isSketchId('ab'), true);
+  assert.equal(isSketchId('a'), false);
+  assert.equal(isSketchId('../evil'), false);
+  assert.equal(isSketchId('2026-12-24-Lattice'), false);
+  assert.equal(isSketchId('2026-12-24-a/b'), false);
+  assert.equal(isSketchId('2026-12-24-a\\b'), false);
+  assert.equal(isSketchId('_template'), false);
+  assert.equal(isSketchId('2026-12-24-lattice\n'), false);
+  assert.equal(isSketchId(null), false);
+
+  assert.equal(isCodeFileName('sketch.js'), true);
+  assert.equal(isCodeFileName('boid-2.js'), true);
+  assert.equal(isCodeFileName('a.b.js'), true);
+  assert.equal(isCodeFileName('script.js'), true);
+  assert.equal(isCodeFileName('../evil.js'), false);
+  assert.equal(isCodeFileName('sub/evil.js'), false);
+  assert.equal(isCodeFileName('.js'), false);
+  assert.equal(isCodeFileName('noext'), false);
+  assert.equal(isCodeFileName('upper.JS'), false);
+
+  assert.equal(isLibId('p5-sound'), true);
+  assert.equal(isLibId('P5'), false);
+  assert.equal(isLibId('x'), true);
+  assert.equal(isLibFileName('p5.sound.min.js'), true);
+  assert.equal(isLibFileName('../x.js'), false);
+  assert.equal(isLibFileName('x.txt'), false);
+  assert.equal(isAssetName('photo_1.png'), true);
+  assert.equal(isAssetName('../photo.png'), false);
+  assert.equal(isAssetName('photo 1.png'), false);
+});
+
+test('asset / code / library names are sanitized into URL-safe names', () => {
+  assert.equal(sanitizeAssetName('My Photo (1).PNG'), 'My_Photo_1.png');
+  assert.equal(sanitizeAssetName('../../etc/passwd'), 'passwd');
+  assert.equal(sanitizeAssetName('photos/背景 画像.JPG'), 'file.jpg');
+  assert.equal(sanitizeAssetName('a\\b\\noise map.webp'), 'noise_map.webp');
+  assert.equal(sanitizeCodeFileName('My Class.js'), 'My_Class.js');
+  assert.equal(sanitizeCodeFileName('data.json.js'), 'data_json.js');
+  assert.equal(sanitizeCodeFileName('noext'), 'noext.js');
+  assert.equal(sanitizeCodeFileName('../../evil.js'), 'evil.js');
+  assert.equal(sanitizeLibFileName('p5.sound.min.js'), 'p5.sound.min.js');
+  assert.equal(sanitizeLibFileName('../../evil.js'), 'evil.js');
+  assert.equal(sanitizeLibFileName('My Lib'), 'My_Lib.js');
+  assert.equal(sanitizeLibraryId('Easing.js', new Set()), 'easing');
+  assert.equal(sanitizeLibraryId('Easing.js', new Set(['easing'])), 'easing-2');
+  assert.equal(sanitizeLibraryId('p5.sound.min.js', new Set()), 'p5-sound-min');
+  assert.equal(sanitizeLibraryId('123', new Set()), '123');
+  assert.equal(slugify('Hello World!'), 'hello-world');
+  assert.equal(slugify('日本語タイトル'), 'sketch');
+  assert.equal(makeSketchId('My Work', new Set(), new Date(2026, 11, 24)), '2026-12-24-my-work');
+  assert.equal(
+    makeSketchId('My Work', new Set(['2026-12-24-my-work']), new Date(2026, 11, 24)),
+    '2026-12-24-my-work-2',
+  );
+  assert.equal(isDateString('2026-12-24'), true);
+  assert.equal(isDateString('2026-02-30'), false);
+});
+
+test('normalizeMeta coerces untrusted metadata safely', () => {
+  const meta = normalizeMeta(
+    {
+      title: '  My Sketch  ',
+      createdAt: 'not-a-date',
+      tags: ['#Grid', 'grid', ' gen ', '', 123, 'x'.repeat(40)],
+      license: 'NOT-A-LICENSE',
+      public: 'false',
+      showCode: 0,
+      libraries: ['easing', 'bad id!', 'easing', '../x'],
+      files: ['sketch.js', '../evil.js', 'sketch.js', 'helper.js'],
+    },
+    { id: '2026-12-24-my-sketch', date: new Date(2026, 11, 24) },
+  );
+  assert.equal(meta.id, '2026-12-24-my-sketch');
+  assert.equal(meta.title, 'My Sketch');
+  assert.equal(meta.createdAt, '2026-12-24');
+  assert.deepEqual(meta.tags, ['Grid', 'gen', 'x'.repeat(24)]);
+  assert.equal(meta.license, 'ARR');
+  assert.equal(meta.public, false); // the string "false" must not become true
+  assert.equal(meta.showCode, true); // non-boolean is ignored; showCode defaults to true
+  assert.equal(normalizeMeta({ showCode: false }, { id: 'ab' }).showCode, false);
+  assert.deepEqual(meta.libraries, ['easing']);
+  assert.deepEqual(meta.files, ['sketch.js', 'helper.js']);
+
+  const kept = normalizeMeta({ public: true }, {
+    id: 'ab',
+    existing: normalizeMeta({ title: 'Old', license: 'MIT', public: false, files: ['main.js'] }, { id: 'ab' }),
+  });
+  assert.equal(kept.title, 'Old');
+  assert.equal(kept.license, 'MIT');
+  assert.equal(kept.public, true);
+  assert.deepEqual(kept.files, ['main.js']);
+  assert.equal(normalizeMeta({ files: [] }, { id: 'ab' }).files[0], 'sketch.js');
+});
+
+test('normalizeRegistry keeps p5 first/builtin and validates entries', () => {
+  const registry = normalizeRegistry({
+    libraries: [
+      { id: 'easing', name: 'Easing', src: 'libs/easing.js' },
+      { id: 'bad', name: 'Bad', src: 'libs/../evil.js' },
+      { id: 'remote', name: 'Remote', url: 'https://example.com/lib.js' },
+      { id: 'remote-bad', name: 'Bad', url: 'javascript:alert(1)' },
+      { id: 'p5', name: 'p5.js', url: 'https://cdn.example.com/p5.js', builtin: false },
+      { id: 'easing', name: 'Dup', src: 'libs/easing.js' },
+    ],
+  });
+  assert.deepEqual(
+    registry.libraries.map((entry) => [entry.id, entry.builtin, entry.src || entry.url]),
+    [
+      ['p5', true, 'libs/p5.min.js'],
+      ['easing', false, 'libs/easing.js'],
+      ['remote', false, 'https://example.com/lib.js'],
+    ],
+  );
+  assert.equal(libraryNameFromUrl('https://cdn.example.com/a/b/p5.sound.min.js?x=1'), 'p5.sound.min.js');
+});
+
+test('runtime keeps p5 -> enabled libs -> tabs order and escapes attributes', () => {
+  const registry = normalizeRegistry({
+    libraries: [
+      { id: 'p5', name: 'p5.js', src: 'libs/p5.min.js', builtin: true },
+      { id: 'p5-sound', name: 'p5.sound.js', src: 'libs/p5.sound.min.js' },
+      { id: 'easing', name: 'Easing.js', src: 'libs/easing.js' },
+      { id: 'remote', name: 'Remote', url: 'https://example.com/lib.js?a=1&b=2' },
+    ],
+  });
+  const libs = runtimeLibs(registry, ['remote', 'easing']); // intentionally not in registry order
+  assert.deepEqual(
+    libs.map((lib) => lib.src),
+    ['../../libs/p5.min.js', '../../libs/easing.js', 'https://example.com/lib.js?a=1&b=2'],
+  );
+  const html = renderRuntimeHtml({
+    title: '<My "Sketch">',
+    libraries: libs,
+    files: ['sketch.js', 'helper.js'],
+  });
+  assert.equal(html.includes('<title>&lt;My &quot;Sketch&quot;&gt;</title>'), true);
+  assert.equal(html.includes('src="https://example.com/lib.js?a=1&amp;b=2"'), true);
+  const order = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  assert.deepEqual(order, [
+    '../../libs/p5.min.js',
+    '../../libs/easing.js',
+    'https://example.com/lib.js?a=1&amp;b=2',
+    './sketch.js',
+    './helper.js',
+  ]);
+});

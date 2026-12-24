@@ -1,0 +1,87 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
+import { listAssets, listSketchIds, readRegistry, readSketchMeta } from '../server/store.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dist = path.join(root, 'dist');
+
+if (!fs.existsSync(path.join(dist, 'index.html'))) {
+  console.error('dist/index.html not found. Run "vite build" first.');
+  process.exit(1);
+}
+
+/** @param {string} file */
+function readRegular(file, label) {
+  let stat;
+  try {
+    stat = fs.lstatSync(file);
+  } catch {
+    throw new Error(`Missing ${label}: ${path.relative(root, file)}`);
+  }
+  if (!stat.isFile()) throw new Error(`Not a regular file (symlinks are not copied): ${path.relative(root, file)}`);
+  return fs.readFileSync(file);
+}
+
+// Idempotent: remove only the pieces owned by this script.
+for (const dir of ['sketches', 'libs', 'data']) {
+  fs.rmSync(path.join(dist, dir), { recursive: true, force: true });
+}
+
+const registry = readRegistry(root);
+const metas = listSketchIds(root).map((id) => readSketchMeta(root, id));
+const publicMetas = metas.filter((meta) => meta.public === true).sort(sortManifest);
+const privateCount = metas.length - publicMetas.length;
+
+/** @type {Map<string, string>} */
+const libsToCopy = new Map();
+const manifestSketches = [];
+
+for (const meta of publicMetas) {
+  const libs = runtimeLibs(registry, meta.libraries);
+  for (const lib of libs) {
+    const match = /^\.\.\/\.\.\/libs\/([A-Za-z0-9][A-Za-z0-9._-]*\.js)$/.exec(lib.src);
+    if (!match) continue; // remote URL
+    libsToCopy.set(match[1], path.join(root, 'libs', match[1]));
+  }
+
+  const outDir = path.join(dist, 'sketches', meta.id);
+  fs.mkdirSync(outDir, { recursive: true });
+
+  for (const file of meta.files) {
+    const data = readRegular(path.join(root, 'sketches', meta.id, file), `sketch file ${meta.id}/${file}`);
+    fs.writeFileSync(path.join(outDir, file), data);
+  }
+
+  for (const asset of listAssets(root, meta.id)) {
+    const data = readRegular(
+      path.join(root, 'sketches', meta.id, 'assets', asset.name),
+      `asset ${meta.id}/assets/${asset.name}`,
+    );
+    fs.mkdirSync(path.join(outDir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(outDir, 'assets', asset.name), data);
+  }
+
+  fs.writeFileSync(
+    path.join(outDir, 'index.html'),
+    renderRuntimeHtml({ title: meta.title, libraries: libs, files: meta.files }),
+  );
+
+  manifestSketches.push(manifestEntry(meta, { previewUrl: `sketches/${meta.id}/index.html` }));
+}
+
+if (libsToCopy.size > 0) fs.mkdirSync(path.join(dist, 'libs'), { recursive: true });
+for (const [fileName, source] of libsToCopy) {
+  fs.writeFileSync(path.join(dist, 'libs', fileName), readRegular(source, `library ${fileName}`));
+}
+
+fs.mkdirSync(path.join(dist, 'data'), { recursive: true });
+fs.writeFileSync(
+  path.join(dist, 'data', 'sketches.json'),
+  `${JSON.stringify({ sketches: manifestSketches }, null, 2)}\n`,
+);
+
+console.log(
+  `[build-static] public=${publicMetas.length} private-excluded=${privateCount} libs=${libsToCopy.size}`,
+);

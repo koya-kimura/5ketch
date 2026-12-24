@@ -1,0 +1,148 @@
+import type {
+  AssetInfo,
+  LibraryEntry,
+  Registry,
+  SketchDetail,
+  SketchMeta,
+} from '../app/types';
+
+const BASE_HEADERS: Record<string, string> = { 'x-5ketch-local': '1' };
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, status: number, message?: string) {
+    super(message || code);
+    this.name = 'ApiError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export function errorText(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) return `${fallback}: ${error.code}`;
+  return fallback;
+}
+
+interface RequestOptions {
+  json?: unknown;
+  body?: BodyInit;
+  headers?: Record<string, string>;
+}
+
+async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { ...BASE_HEADERS, ...(options.headers || {}) };
+  let body = options.body;
+  if (options.json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(options.json);
+  }
+  let res: Response;
+  try {
+    res = await fetch(path, { method, headers, body, cache: 'no-store' });
+  } catch {
+    throw new ApiError('NETWORK', 0, 'Network error');
+  }
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const payload = (data && typeof data === 'object' ? data : {}) as { error?: unknown; message?: unknown };
+    const code = typeof payload.error === 'string' ? payload.error : `HTTP_${res.status}`;
+    const message = typeof payload.message === 'string' ? payload.message : code;
+    throw new ApiError(code, res.status, message);
+  }
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  getSketch(id: string): Promise<SketchDetail> {
+    return request<SketchDetail>('GET', `/api/sketches/${enc(id)}`);
+  },
+
+  listLibs(): Promise<Registry> {
+    return request<Registry>('GET', '/api/libs');
+  },
+
+  createSketch(title = ''): Promise<SketchDetail> {
+    return request<SketchDetail>('POST', '/api/sketches', { json: { title } });
+  },
+
+  saveMeta(id: string, meta: SketchMeta): Promise<{ meta: SketchMeta }> {
+    return request<{ meta: SketchMeta }>('PUT', `/api/sketches/${enc(id)}/meta`, { json: meta });
+  },
+
+  async saveFile(id: string, name: string, content: string): Promise<void> {
+    await request<{ ok: boolean }>('PUT', `/api/sketches/${enc(id)}/files/${enc(name)}`, {
+      body: content,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  },
+
+  createFile(
+    id: string,
+    options: { name?: string; content?: string } = {},
+  ): Promise<{ meta: SketchMeta; name: string; content: string }> {
+    return request<{ meta: SketchMeta; name: string; content: string }>(
+      'POST',
+      `/api/sketches/${enc(id)}/files`,
+      { json: options },
+    );
+  },
+
+  renameFile(id: string, name: string, to: string): Promise<{ meta: SketchMeta }> {
+    return request<{ meta: SketchMeta }>(
+      'POST',
+      `/api/sketches/${enc(id)}/files/${enc(name)}/rename`,
+      { json: { to } },
+    );
+  },
+
+  deleteFile(id: string, name: string): Promise<{ meta: SketchMeta }> {
+    return request<{ meta: SketchMeta }>('DELETE', `/api/sketches/${enc(id)}/files/${enc(name)}`);
+  },
+
+  uploadAsset(id: string, file: File): Promise<AssetInfo> {
+    return request<AssetInfo>('POST', `/api/sketches/${enc(id)}/assets`, {
+      body: file,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'x-filename': enc(file.name),
+      },
+    });
+  },
+
+  async deleteAsset(id: string, name: string): Promise<void> {
+    await request<{ ok: boolean }>('DELETE', `/api/sketches/${enc(id)}/assets/${enc(name)}`);
+  },
+
+  async deleteSketch(id: string): Promise<void> {
+    await request<{ ok: boolean }>('DELETE', `/api/sketches/${enc(id)}`);
+  },
+
+  uploadLibrary(file: File): Promise<{ registry: Registry; entry: LibraryEntry; updated: boolean }> {
+    return request<{ registry: Registry; entry: LibraryEntry; updated: boolean }>('POST', '/api/libs', {
+      body: file,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'x-filename': enc(file.name),
+      },
+    });
+  },
+
+  addRemoteLibrary(url: string): Promise<{ registry: Registry; entry: LibraryEntry }> {
+    return request<{ registry: Registry; entry: LibraryEntry }>('POST', '/api/libs/remote', {
+      json: { url },
+    });
+  },
+
+  deleteLibrary(id: string): Promise<{ registry: Registry }> {
+    return request<{ registry: Registry }>('DELETE', `/api/libs/${enc(id)}`);
+  },
+};
