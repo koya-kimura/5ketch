@@ -16,7 +16,6 @@ import {
   normalizeMeta,
   normalizeRegistry,
   sanitizeAssetName,
-  sanitizeCodeFileName,
   sanitizeLibFileName,
   sanitizeLibraryId,
   libraryNameFromUrl,
@@ -297,23 +296,6 @@ export function deleteSketch(root, id) {
  * @param {string} root
  * @param {string} id
  * @param {string} name
- * @returns {Buffer}
- */
-function readSketchFileBuffer(root, id, name) {
-  const file = resolveInside(root, 'sketches', id, name);
-  try {
-    if (!fs.lstatSync(file).isFile()) throw new StoreError(404, 'FILE_NOT_FOUND');
-    return fs.readFileSync(file);
-  } catch (error) {
-    if (error instanceof StoreError) throw error;
-    throw new StoreError(404, 'FILE_NOT_FOUND', `File not found: ${name}`);
-  }
-}
-
-/**
- * @param {string} root
- * @param {string} id
- * @param {string} name
  * @param {string} content
  */
 export function saveSketchFile(root, id, name, content) {
@@ -575,5 +557,3 @@ export function buildRuntimePreviewHtml(root, id) {
   const libs = runtimeLibs(registry, meta.libraries);
   return renderRuntimeHtml({ title: meta.title, libraries: libs, files: meta.files });
 }
-
-export { readSketchFileBuffer };

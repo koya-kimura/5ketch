@@ -465,13 +465,14 @@ export function createLocalMiddleware(root) {
         res.end();
         return;
       }
-      const isBrowserErrorPage =
-        error instanceof StoreError && pathname.endsWith('__preview.html');
-      if (isBrowserErrorPage && !(error instanceof StoreError && error.code === 'FORBIDDEN')) {
+      // Preview iframe: show a minimal in-frame error instead of raw JSON.
+      if (pathname.endsWith('__preview.html') && error instanceof StoreError && error.status !== 400 && error.status !== 403) {
         res.statusCode = error.status;
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
-        res.end(`<!doctype html><meta charset="utf-8"><body style="margin:0;background:#000;color:#777;font:12px monospace"><pre style="padding:12px">${error.code}</pre>`);
+        res.end(
+          `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#000;color:#777;font:12px monospace"><pre style="padding:12px">${error.code}</pre>`,
+        );
         return;
       }
       sendError(res, error);
