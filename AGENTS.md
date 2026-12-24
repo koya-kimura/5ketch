@@ -12,6 +12,7 @@
 
 ```bash
 npm run dev        # ローカル制作モード（Vite dev + ローカル API, localhost:5173 のみ）
+./start.command    # macOS: 依存確認 → 空きポートで dev 起動 → ブラウザを開く（Finder でダブルクリック可）
 npm run build      # vite build → build-static（public のみ）→ verify-dist
 npm run preview    # ビルド済み dist の静的プレビュー（localhost:4173、編集 UI なし）
 npm run check      # tsc --noEmit + node --test

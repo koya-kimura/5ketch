@@ -27,6 +27,14 @@ npm run dev
 
 p5.js（1.11.13）と p5.sound（1.0.1）は `libs/` に同梱済みです。`libs/p5.min.js` を入れ直したい場合のみ `npm run vendor:p5` を実行します。
 
+### macOS でダブルクリック起動
+
+Finder から `start.command` をダブルクリックすると、Node.js の確認 → 未導入なら `npm ci` → 空きポート（5173〜5180）で `npm run dev` 起動 → ブラウザを自動で開く、までを実行します。終了は Terminal 上で `Ctrl + C`。
+
+- すでに 5ketch が起動していれば、その URL をブラウザで開くだけです。
+- 初回のみ「開発元を確認できない」と表示された場合は、`start.command` を右クリック →「開く」を選んでください（以降はダブルクリックで起動できます）。
+- 5173 が別アプリに使われていても、自動で 5174 以降の空きポートを選びます。
+
 ## コマンド
 
 | コマンド | 内容 |
@@ -112,6 +120,7 @@ p5.js（1.11.13）と p5.sound（1.0.1）は `libs/` に同梱済みです。`li
 ├─ scripts/                     # build-static / verify-dist / new-sketch / vendor-p5
 ├─ tests/                       # node:test（検証・ストア・API ガード・パストラバーサル）
 ├─ .github/workflows/           # ci.yml（PR）/ deploy.yml（main → Pages）
+├─ start.command                # macOS 用ローカル起動スクリプト（ダブルクリック）
 ├─ AGENTS.md                    # エージェント・将来の自分向けの境界/規約
 ├─ index.html / vite.config.ts / tsconfig.json / package.json
 ```
