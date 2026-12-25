@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localLibrarySources, manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
+import {
+  localLibrarySources,
+  manifestEntry,
+  renderRuntimeHtml,
+  runtimeLibs,
+  runtimeScriptPlan,
+  sortManifest,
+} from '../shared/runtime.mjs';
 import { hasSketchThumbnail, listAssetLibrary, listSketchIds, readRegistry, readSketchMeta } from '../server/store.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,10 +47,11 @@ const manifestSketches = [];
 let thumbCount = 0;
 
 for (const meta of publicMetas) {
-  const libs = runtimeLibs(registry, meta.libraries);
+  const plan = runtimeScriptPlan(registry, meta);
+  const libs = plan.libraries;
   for (const lib of libs) {
     const match = /^libs\/([A-Za-z0-9][A-Za-z0-9._-]*\.js)$/.exec(lib.src);
-    if (!match) continue; // remote URL
+    if (!match) continue; // remote URL or sketch-local library copy
     libsToCopy.set(match[1], path.join(root, 'libs', match[1]));
   }
 
@@ -57,7 +65,7 @@ for (const meta of publicMetas) {
 
   fs.writeFileSync(
     path.join(outDir, 'index.html'),
-    renderRuntimeHtml({ id: meta.id, title: meta.title, libraries: libs, files: meta.files }),
+    renderRuntimeHtml({ id: meta.id, title: meta.title, libraries: libs, files: plan.files }),
   );
 
   const hasThumb = hasSketchThumbnail(root, meta.id);
@@ -71,7 +79,7 @@ for (const meta of publicMetas) {
     manifestEntry(meta, {
       previewUrl: `sketches/${meta.id}/index.html`,
       thumbUrl: hasThumb ? `sketches/${meta.id}/thumb.webp` : null,
-      localLibraries: localLibrarySources(libs),
+      localLibraries: localLibrarySources(runtimeLibs(registry, meta.libraries, meta.files)),
     }),
   );
 }

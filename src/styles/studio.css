@@ -1373,3 +1373,68 @@ body.is-resizing-console iframe {
   font-size: 9px;
   line-height: 1;
 }
+
+/* ---------- Confirm modal ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--text) 35%, transparent);
+}
+
+.modal-panel {
+  width: min(380px, 100%);
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.modal-title {
+  margin-bottom: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.modal-message {
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.modal-btn {
+  height: 30px;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.modal-btn:hover,
+.modal-btn:focus-visible {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.modal-btn.primary {
+  background: var(--signal);
+  color: var(--signal-text);
+  font-weight: 700;
+}
+
+.modal-btn.primary:hover,
+.modal-btn.primary:focus-visible {
+  background: var(--signal);
+  color: var(--signal-text);
+}

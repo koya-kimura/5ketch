@@ -376,6 +376,21 @@ export function localLibFileName(src) {
   return isLibFileName(fileName) ? fileName : null;
 }
 
+/** @param {LibraryEntry} entry @returns {string} */
+export function localLibraryFileName(entry) {
+  if (entry && typeof entry.name === 'string' && isCodeFileName(entry.name)) return entry.name;
+  const srcName = entry ? localLibFileName(entry.src) : null;
+  if (srcName && isCodeFileName(srcName)) return srcName;
+  return sanitizeCodeFileName((entry && (entry.name || entry.id)) || 'lib');
+}
+
+/** @param {LibraryEntry} entry @param {string} file @returns {boolean} */
+export function localLibraryMatchesFile(entry, file) {
+  if (typeof file !== 'string' || !file) return false;
+  if (findLibraryByFileName([entry], file)) return true;
+  return file.toLowerCase() === localLibraryFileName(entry).toLowerCase();
+}
+
 /**
  * Find a registered library by its local file basename or display name (case-insensitive).
  * @param {LibraryEntry[]} libraries

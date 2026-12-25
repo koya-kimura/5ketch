@@ -443,6 +443,9 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     const updateBody = await libUpdate.json();
     assert.equal(updateBody.changed, true);
     assert.equal(updateBody.entry.version, '0.1.1');
+    assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'history', 'my-helper', '0.1.0.js')), true);
+    assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'history', 'my-helper', '0.1.1.js')), true);
+    assert.equal((await fetch(`${base}/libs/history/my-helper/0.1.0.js`)).status, 404);
 
     const setVersionRes = await fetch(`${base}/api/libs/my-helper/version`, {
       method: 'PUT',

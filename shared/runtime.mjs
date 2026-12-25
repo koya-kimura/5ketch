@@ -1,4 +1,4 @@
-import { normalizeLibVersion } from './validate.mjs';
+import { localLibraryMatchesFile, normalizeLibVersion } from './validate.mjs';
 
 /**
  * @typedef {import('./validate.mjs').LibraryEntry} LibraryEntry
@@ -30,11 +30,14 @@ function runtimeSrc(entry) {
 /**
  * Resolve which scripts the runtime page must load, in order:
  * built-in p5 first, then enabled registered libraries in registry order.
+ * Local libraries overridden by a sketch code file (same file/display name)
+ * are skipped because that sketch file is loaded with the tabs instead.
  * @param {{ libraries: LibraryEntry[] }} registry
  * @param {string[]} enabledIds
+ * @param {string[]} [files]
  * @returns {RuntimeLibrary[]}
  */
-export function runtimeLibs(registry, enabledIds = []) {
+export function runtimeLibs(registry, enabledIds = [], files = []) {
   const enabled = new Set(enabledIds);
   const out = [];
   for (const pass of [true, false]) {
@@ -42,6 +45,8 @@ export function runtimeLibs(registry, enabledIds = []) {
       const isBuiltin = Boolean(entry.builtin);
       if (isBuiltin !== pass) continue;
       if (!isBuiltin && !enabled.has(entry.id)) continue;
+      const isLocal = typeof entry.src === 'string' && entry.src.startsWith('libs/');
+      if (!isBuiltin && isLocal && files.some((file) => localLibraryMatchesFile(entry, file))) continue;
       const src = runtimeSrc(entry);
       if (!src) continue;
       /** @type {RuntimeLibrary} */
@@ -51,6 +56,32 @@ export function runtimeLibs(registry, enabledIds = []) {
     }
   }
   return out;
+}
+
+/**
+ * Script plan for one sketch:
+ * - enabled local libraries overridden by a sketch code file load from that file in the library slot
+ * - overridden local files are removed from the trailing sketch file list
+ * @param {{ libraries: LibraryEntry[] }} registry
+ * @param {SketchMeta} meta
+ * @returns {{ libraries: RuntimeLibrary[], files: string[] }}
+ */
+export function runtimeScriptPlan(registry, meta) {
+  const enabled = new Set(meta.libraries || []);
+  const overrides = new Map();
+  for (const entry of registry.libraries || []) {
+    if (entry.builtin || !enabled.has(entry.id)) continue;
+    if (typeof entry.src !== 'string' || !entry.src.startsWith('libs/')) continue;
+    const file = (meta.files || []).find((item) => localLibraryMatchesFile(entry, item));
+    if (file) overrides.set(entry.id, file);
+  }
+  const libraries = runtimeLibs(registry, meta.libraries, []).map((lib) => {
+    const file = overrides.get(lib.id);
+    return file ? { ...lib, src: `sketches/${meta.id}/${file}` } : lib;
+  });
+  const overrideSet = new Set([...overrides.values()].map((file) => file.toLowerCase()));
+  const files = (meta.files || []).filter((file) => !overrideSet.has(file.toLowerCase()));
+  return { libraries, files };
 }
 
 /**

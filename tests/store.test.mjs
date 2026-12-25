@@ -399,6 +399,10 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     assert.equal(local.entry.src, 'libs/My_Class.js');
     assert.equal(local.entry.version, '0.1.0');
     assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'My_Class.js'), 'utf8'), 'class MyClass {}\n');
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'libs', 'history', 'my-class', '0.1.0.js'), 'utf8'),
+      'class MyClass {}\n',
+    );
 
     // Identical content does not rewrite the file or bump the version.
     const same = addLocalLibrary(fx.root, 'My Class.js', Buffer.from('class MyClass {}\n'));
@@ -412,12 +416,28 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     assert.equal(updated.entry.id, 'my-class');
     assert.equal(updated.entry.version, '0.1.1');
     assert.equal(readRegistry(fx.root).libraries.filter((l) => l.id === 'my-class').length, 1);
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'libs', 'history', 'my-class', '0.1.1.js'), 'utf8'),
+      'class MyClass { v = 2; }\n',
+    );
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'libs', 'history', 'my-class', '0.1.0.js'), 'utf8'),
+      'class MyClass {}\n',
+    );
 
     const manual = setLibraryVersion(fx.root, 'my-class', '1.2.3');
     assert.equal(manual.entry.version, '1.2.3');
     assert.equal(readRegistry(fx.root).libraries.find((l) => l.id === 'my-class').version, '1.2.3');
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'libs', 'history', 'my-class', '1.2.3.js'), 'utf8'),
+      'class MyClass { v = 2; }\n',
+    );
     const afterManual = addLocalLibrary(fx.root, 'My Class.js', Buffer.from('class MyClass { v = 3; }\n'));
     assert.equal(afterManual.entry.version, '1.2.4');
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'libs', 'history', 'my-class', '1.2.4.js'), 'utf8'),
+      'class MyClass { v = 3; }\n',
+    );
     expectStoreError(() => setLibraryVersion(fx.root, 'my-class', 'v1.2.3'), 'BAD_VERSION');
     expectStoreError(() => setLibraryVersion(fx.root, 'p5', '1.2.3'), 'BUILTIN_LIBRARY');
     expectStoreError(() => setLibraryVersion(fx.root, 'missing', '1.2.3'), 'LIB_NOT_FOUND');
@@ -487,6 +507,32 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     const registry = readRegistry(fx.root);
     assert.equal(registry.libraries[0].id, 'p5');
     assert.equal(registry.libraries[0].builtin, true);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('sketch-local library copy overrides the shared library at runtime and in manifests', () => {
+  const fx = makeFixture();
+  try {
+    const sketch = createSketch(fx.root, { title: 'Local Lib Copy', date: new Date(2026, 11, 24) });
+    const id = sketch.meta.id;
+    saveSketchMeta(fx.root, id, { libraries: ['easing'] });
+    createSketchFile(fx.root, id, { name: 'Easing.js', content: 'const Easing = { local: true };\n' });
+
+    const html = buildRuntimePreviewHtml(fx.root, id);
+    const srcs = [...html.matchAll(/<script src="([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
+    assert.deepEqual(srcs, ['libs/p5.js', `sketches/${id}/Easing.js`, `sketches/${id}/sketch.js`]);
+    assert.equal(html.includes('libs/easing.js'), false);
+
+    const devEntry = buildManifest(fx.root, { mode: 'dev' }).sketches.find((s) => s.id === id);
+    assert.deepEqual(devEntry.localLibraries, []);
+    assert.deepEqual(devEntry.files, ['sketch.js', 'Easing.js']);
+
+    saveSketchMeta(fx.root, id, { public: true });
+    const pubEntry = buildManifest(fx.root, { mode: 'public' }).sketches.find((s) => s.id === id);
+    assert.deepEqual(pubEntry.localLibraries, []);
+    assert.equal(pubEntry.files.includes('Easing.js'), true);
   } finally {
     fx.cleanup();
   }

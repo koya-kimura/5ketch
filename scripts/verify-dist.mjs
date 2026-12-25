@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, listAssetLibrary, listSketchIds, readRegistry, readSketchMeta } from '../server/store.mjs';
-import { runtimeLibs } from '../shared/runtime.mjs';
+import { runtimeLibs, runtimeScriptPlan } from '../shared/runtime.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -82,8 +82,9 @@ for (const meta of metas.filter((item) => item.public)) {
   const scriptSrcs = [...html.matchAll(/<script src="([^"]+)"[^>]*><\/script>/g)].map((m) =>
     m[1].replace(/&amp;/g, '&'),
   );
-  const expectedLibs = runtimeLibs(registry, meta.libraries).map((lib) => lib.src);
-  const expectedSrcs = [...expectedLibs, ...meta.files.map((file) => `sketches/${meta.id}/${file}`)];
+  const plan = runtimeScriptPlan(registry, meta);
+  const expectedLibs = plan.libraries.map((lib) => lib.src);
+  const expectedSrcs = [...expectedLibs, ...plan.files.map((file) => `sketches/${meta.id}/${file}`)];
   if (JSON.stringify(scriptSrcs) !== JSON.stringify(expectedSrcs)) {
     fail(`runtime script order mismatch for ${meta.id}: ${JSON.stringify(scriptSrcs)}`);
   }

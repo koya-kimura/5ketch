@@ -48,6 +48,8 @@ import {
   findLibraryByFileName,
   isCodeFileName,
   isLibVersion,
+  localLibraryFileName,
+  localLibraryMatchesFile,
   normalizeLibVersion,
   sanitizeCodeFileName,
   sanitizeLibFileName,
@@ -58,6 +60,7 @@ import type { AssetInfo, AssetUsage, LibraryEntry, LocalPanel, SketchMeta, View 
 import { copyToClipboard, createSketchFrame, el, previewUrl, showToast } from '../app/util';
 import '../styles/studio.css';
 import { api, errorText } from './api';
+import { showConfirmModal } from './confirm-modal';
 import { createConsolePanel } from './console-panel';
 import { editorTheme, jsHighlight, toggleSearchPanel } from './editor-config';
 import { mountLayoutResizers } from './layout-resize';
@@ -744,13 +747,11 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
   }
 
-  async function deleteFile(name: string): Promise<void> {
+  async function removeFileTab(name: string): Promise<boolean> {
     if (meta.files.length <= 1) {
       showToast('LAST_FILE');
-      return;
+      return false;
     }
-    const dirty = fileDirty(name);
-    if (!window.confirm(`Delete ${name}${dirty ? ' (unsaved changes)' : ''}?`)) return;
     const oldIndex = meta.files.indexOf(name);
     try {
       const res = await api.deleteFile(id, name);
@@ -765,10 +766,21 @@ export async function createStudio(sketchId: string): Promise<View> {
       }
       renderTabs();
       updateStatus();
-      showToast(`DELETED: ${name}`);
+      return true;
     } catch (error) {
       showToast(errorText(error, 'DELETE_ERR'));
+      return false;
     }
+  }
+
+  async function deleteFile(name: string): Promise<void> {
+    if (meta.files.length <= 1) {
+      showToast('LAST_FILE');
+      return;
+    }
+    const dirty = fileDirty(name);
+    if (!window.confirm(`Delete ${name}${dirty ? ' (unsaved changes)' : ''}?`)) return;
+    if (await removeFileTab(name)) showToast(`DELETED: ${name}`);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1240,7 +1252,13 @@ export async function createStudio(sketchId: string): Promise<View> {
         'aria-label': `Enable ${entry.name}`,
       });
       check.checked = enabled;
-      check.addEventListener('change', () => void toggleLibrary(entry.id));
+      check.addEventListener('change', () => {
+        const desired = check.checked;
+        check.disabled = true;
+        void toggleLibrary(entry.id, desired).finally(() => {
+          if (check.isConnected) check.disabled = false;
+        });
+      });
       const row = el(
         'div',
         { class: 'lib-row' },
@@ -1327,39 +1345,113 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
   }
 
-  async function toggleLibrary(libId: string): Promise<void> {
+  function findLocalLibraryFile(entry: LibraryEntry): string | null {
+    for (const file of meta.files) {
+      if (localLibraryMatchesFile(entry, file)) return file;
+    }
+    return null;
+  }
+
+  async function fetchLibrarySourceText(entry: LibraryEntry): Promise<string> {
+    if (!entry.src || !entry.src.startsWith('libs/')) throw new Error('NO_LOCAL_SOURCE');
+    const res = await fetch(previewUrl(entry.src), { cache: 'no-store' });
+    if (!res.ok) throw new Error(`LIB_${res.status}`);
+    return res.text();
+  }
+
+  async function ensureLibraryLocalCopy(entry: LibraryEntry): Promise<boolean> {
+    // Remote URL libraries cannot be copied into sketch files; they stay shared.
+    if (!entry.src || !entry.src.startsWith('libs/')) return true;
+    if (findLocalLibraryFile(entry)) return true;
+    const fileName = localLibraryFileName(entry);
+    if (!isCodeFileName(fileName)) {
+      showToast('LIB_ERR');
+      return false;
+    }
+    try {
+      const content = await fetchLibrarySourceText(entry);
+      const res = await api.createFile(id, { name: fileName, content });
+      addLoadedFile(res.name, res.content, res.meta.files);
+      renderTabs();
+      updateStatus();
+      return true;
+    } catch (error) {
+      showToast(errorText(error, 'LIB_ERR'));
+      return false;
+    }
+  }
+
+  async function localLibraryHasEdits(entry: LibraryEntry, localFile: string): Promise<boolean> {
+    if (fileDirty(localFile)) return true;
+    try {
+      const shared = await fetchLibrarySourceText(entry);
+      return (saved[localFile] ?? buffers[localFile] ?? '') !== shared;
+    } catch {
+      return true;
+    }
+  }
+
+  async function toggleLibrary(libId: string, enable?: boolean): Promise<void> {
     const entry = registry.find((item) => item.id === libId);
     if (!entry || entry.builtin) return;
     const wasEnabled = meta.libraries.includes(libId);
-    meta.libraries = wasEnabled
-      ? meta.libraries.filter((value) => value !== libId)
-      : [...meta.libraries, libId];
+    const desired = enable ?? !wasEnabled;
+    if (desired === wasEnabled) {
+      refreshLibsUi();
+      return;
+    }
+    if (desired) {
+      const copied = await ensureLibraryLocalCopy(entry);
+      if (!copied) {
+        refreshLibsUi();
+        return;
+      }
+      meta.libraries = [...meta.libraries, libId];
+    } else {
+      const localFile = findLocalLibraryFile(entry);
+      if (localFile) {
+        const edited = await localLibraryHasEdits(entry, localFile);
+        if (edited) {
+          const discard = await showConfirmModal({
+            title: 'DISCARD LOCAL CHANGES',
+            message: `${localFile} has local changes that are not in the library snapshot. Unchecking removes this local copy and discards those changes.`,
+            confirmLabel: 'DISCARD',
+          });
+          if (!discard) {
+            refreshLibsUi();
+            return;
+          }
+        }
+        const removed = await removeFileTab(localFile);
+        if (!removed) {
+          refreshLibsUi();
+          return;
+        }
+      }
+      meta.libraries = meta.libraries.filter((value) => value !== libId);
+    }
     refreshLibsUi();
     const ok = await saveMetaNow();
-    const currentlyEnabled = meta.libraries.includes(libId);
     if (!ok) {
-      if (currentlyEnabled === !wasEnabled) {
-        meta.libraries = wasEnabled
-          ? [...meta.libraries, libId]
-          : meta.libraries.filter((value) => value !== libId);
-      }
+      meta.libraries = wasEnabled
+        ? [...new Set([...meta.libraries, libId])]
+        : meta.libraries.filter((value) => value !== libId);
       refreshLibsUi();
       return;
     }
     refreshLibsUi();
-    showToast(`LIB: ${entry.name} ${currentlyEnabled ? 'ON' : 'OFF'}`);
+    showToast(`LIB: ${entry.name} ${desired ? 'ON' : 'OFF'}`);
     reloadPreview();
   }
 
   async function handleRemoveLibrary(entry: LibraryEntry): Promise<boolean> {
     if (entry.builtin) return false;
-    if (
-      !window.confirm(
-        `Remove library "${entry.name}" from the library list? Sketches already using it keep their snapshot.`,
-      )
-    ) {
-      return false;
-    }
+    const confirmed = await showConfirmModal({
+      title: 'REMOVE LIBRARY',
+      message: `Remove "${entry.name}" from the library list? Sketches already using it keep their snapshot.`,
+      confirmLabel: 'REMOVE',
+    });
+    if (!confirmed) return false;
     try {
       const res = await api.deleteLibrary(entry.id);
       registry = res.registry.libraries;

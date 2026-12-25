@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_LICENSE } from '../shared/licenses.mjs';
-import { localLibrarySources, manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
+import {
+  localLibrarySources,
+  manifestEntry,
+  renderRuntimeHtml,
+  runtimeLibs,
+  runtimeScriptPlan,
+  sortManifest,
+} from '../shared/runtime.mjs';
 import {
   ASSET_DEPTH_MAX,
   INITIAL_LIB_VERSION,
@@ -18,6 +25,7 @@ import {
   isSketchId,
   localLibFileName,
   makeSketchId,
+  normalizeLibVersion,
   normalizeMeta,
   normalizeRegistry,
   parseAssetRelPath,
@@ -128,6 +136,26 @@ function writeFileAtomic(file, data) {
 /** @param {string} file @param {unknown} value */
 function writeJsonAtomic(file, value) {
   writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/**
+ * Keep a copy of each released library version under libs/history/<id>/<version>.js.
+ * History is best-effort and never served by the app.
+ * @param {string} root
+ * @param {string} libraryId
+ * @param {unknown} version
+ * @param {Buffer | null} buffer
+ */
+function archiveLibraryVersion(root, libraryId, version, buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) return;
+  if (!isLibId(libraryId)) return;
+  const normalized = normalizeLibVersion(version);
+  if (!isLibVersion(normalized)) return;
+  try {
+    writeFileAtomic(resolveInside(root, 'libs', 'history', libraryId, `${normalized}.js`), buffer);
+  } catch {
+    // History must never block a library update.
+  }
 }
 
 function defaultRegistry() {
@@ -787,6 +815,7 @@ export function addLocalLibrary(root, originalName, buffer) {
       current = null;
     }
     if (current && current.equals(buffer)) {
+      archiveLibraryVersion(root, existing.id, existing.version, current);
       if (existing.retired) {
         delete existing.retired;
         writeRegistry(root, registry);
@@ -796,8 +825,10 @@ export function addLocalLibrary(root, originalName, buffer) {
       }
       return { registry, entry: existing, updated: true, changed: false };
     }
+    if (current) archiveLibraryVersion(root, existing.id, existing.version, current);
     writeFileAtomic(target, buffer);
     existing.version = bumpLibPatchVersion(existing.version);
+    archiveLibraryVersion(root, existing.id, existing.version, buffer);
     delete existing.retired;
     writeRegistry(root, registry);
     const normalized = normalizeRegistry(registry);
@@ -807,6 +838,7 @@ export function addLocalLibrary(root, originalName, buffer) {
   const id = sanitizeLibraryId(fileName, new Set(registry.libraries.map((entry) => entry.id)));
   const entry = { id, name: fileName, src: `libs/${fileName}`, version: INITIAL_LIB_VERSION, builtin: false };
   writeFileAtomic(target, buffer);
+  archiveLibraryVersion(root, id, INITIAL_LIB_VERSION, buffer);
   registry.libraries.push(entry);
   writeRegistry(root, registry);
   const normalized = normalizeRegistry(registry);
@@ -878,6 +910,18 @@ export function setLibraryVersion(root, id, rawVersion) {
   const entry = registry.libraries.find((item) => item.id === id);
   if (!entry) throw new StoreError(404, 'LIB_NOT_FOUND', `Library not found: ${id}`);
   if (entry.builtin) throw new StoreError(403, 'BUILTIN_LIBRARY', 'Built-in libraries cannot be changed');
+  if (entry.src) {
+    const fileName = localLibFileName(entry.src);
+    if (fileName) {
+      try {
+        const buffer = fs.readFileSync(resolveInside(root, 'libs', fileName));
+        archiveLibraryVersion(root, entry.id, entry.version, buffer);
+        archiveLibraryVersion(root, entry.id, version, buffer);
+      } catch {
+        // Missing source file does not block a version label change.
+      }
+    }
+  }
   entry.version = version;
   writeRegistry(root, registry);
   const normalized = normalizeRegistry(registry);
@@ -950,7 +994,7 @@ export function buildManifest(root, { mode = 'dev' } = {}) {
     const previewUrl =
       mode === 'public' ? `sketches/${id}/index.html` : `sketches/${id}/__preview.html`;
     const thumbUrl = hasSketchThumbnail(root, id) ? `sketches/${id}/thumb.webp` : null;
-    const localLibraries = localLibrarySources(runtimeLibs(registry, meta.libraries));
+    const localLibraries = localLibrarySources(runtimeLibs(registry, meta.libraries, meta.files));
     sketches.push(manifestEntry(meta, { previewUrl, thumbUrl, localLibraries }));
   }
   sketches.sort(sortManifest);
@@ -964,14 +1008,15 @@ export function buildRuntimePreviewHtml(root, id) {
   // Dev preview uses the unminified p5.js build: only that build includes the
   // Friendly Error System (p5.min.js strips parameter validation and warnings).
   const hasDevP5 = fs.existsSync(resolveInside(root, 'libs', 'p5.js'));
-  const libs = runtimeLibs(registry, meta.libraries).map((lib) =>
+  const plan = runtimeScriptPlan(registry, meta);
+  const libs = plan.libraries.map((lib) =>
     hasDevP5 && lib.id === 'p5' && lib.src === 'libs/p5.min.js' ? { ...lib, src: 'libs/p5.js' } : lib,
   );
   return renderRuntimeHtml({
     id,
     title: meta.title,
     libraries: libs,
-    files: meta.files,
+    files: plan.files,
     thumbnailBridge: true,
     consoleBridge: true,
   });
