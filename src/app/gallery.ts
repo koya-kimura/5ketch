@@ -6,7 +6,7 @@ import {
   type BoidsParams,
 } from './gallery-boids';
 import { icon } from './icons';
-import { el, previewUrl } from './util';
+import { el, previewUrl, showToast } from './util';
 import type { Manifest, SketchSummary, View } from './types';
 
 export interface GalleryOptions {
@@ -38,6 +38,7 @@ interface ParamDef {
 const NEW_BUTTON_COUNT = 5;
 const SIZE_MIN = 20;
 const SIZE_MAX = 400;
+const PARAMS_STORAGE_KEY = '5ketch.galleryParams';
 
 const PARAM_DEFS: ParamDef[] = [
   { key: 'maxSpeed', label: 'MAX_SPEED', min: 0, max: 600, step: 10, digits: 0 },
@@ -61,16 +62,45 @@ function formatParam(def: ParamDef, value: number): string {
   return value.toFixed(def.digits);
 }
 
+/** Load saved Boids parameters, falling back to defaults for missing/invalid values. */
+function loadSavedParams(): BoidsParams {
+  const next: BoidsParams = { ...DEFAULT_BOIDS_PARAMS };
+  try {
+    const raw = localStorage.getItem(PARAMS_STORAGE_KEY);
+    if (!raw) return next;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return next;
+    for (const def of PARAM_DEFS) {
+      const value = (parsed as Record<string, unknown>)[def.key];
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        next[def.key] = Number(clamp(value, def.min, def.max).toFixed(4));
+      }
+    }
+  } catch {
+    // ignore unreadable or corrupt storage
+  }
+  return next;
+}
+
+function persistParams(params: BoidsParams): boolean {
+  try {
+    localStorage.setItem(PARAMS_STORAGE_KEY, JSON.stringify(params));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Gallery home = Boids circle scene (no static grid, no falling motion).
  * Circles are masked thumbnails (80% diameter), five pow-distributed sizes,
  * and move with separation/alignment/cohesion plus a boundary inward force.
- * "5ketch" and the Shift parameter panel sit on the layer below the circles.
+ * "5ketch" and the P parameter panel sit on the layer below the circles.
  */
 export function mountGallery({ manifest, local = false, onNew }: GalleryOptions): View {
   let newBusy = false;
   const entries: GalleryEntry[] = [];
-  const params: BoidsParams = { ...DEFAULT_BOIDS_PARAMS };
+  const params: BoidsParams = loadSavedParams();
   let paramsVisible = false;
   let selectedParam: keyof BoidsParams | null = null;
   const paramRows = new Map<keyof BoidsParams, { row: HTMLElement; valueEl: HTMLElement }>();
@@ -115,6 +145,10 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
 
   function toggleParams(): void {
     setParamsVisible(!paramsVisible);
+  }
+
+  function saveParams(): void {
+    showToast(persistParams(params) ? 'PARAMS_SAVED' : 'SAVE_ERR');
   }
 
   function adjustSelected(direction: number): void {
@@ -343,9 +377,25 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
   function onKeyDown(event: KeyboardEvent): void {
     if (event.defaultPrevented) return;
 
-    if (event.key === 'Shift' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    const key = event.key.toLowerCase();
+    const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+    const editing =
+      event.target instanceof HTMLElement &&
+      event.target.closest('input, textarea, select, [contenteditable="true"]') !== null;
+
+    if (plain && key === 'p') {
+      if (editing) return;
+      event.preventDefault();
       if (event.repeat) return;
       toggleParams();
+      return;
+    }
+
+    if (plain && key === 's') {
+      if (editing) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      saveParams();
       return;
     }
 
