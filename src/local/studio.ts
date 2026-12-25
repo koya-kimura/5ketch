@@ -452,7 +452,7 @@ export async function createStudio(sketchId: string): Promise<View> {
           'aria-label': 'Clear console',
           onclick: () => clearConsole(),
         },
-        icon('trash', 13),
+        'CLEAR',
       ),
     ),
     consoleList,

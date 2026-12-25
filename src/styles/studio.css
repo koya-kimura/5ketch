@@ -366,20 +366,19 @@ body.is-resizing-console iframe {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
+  width: auto;
   height: 100%;
   flex-shrink: 0;
+  padding: 0 10px;
   color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
 }
 
 .console-clear:hover {
   background: var(--signal);
   color: var(--signal-text);
-}
-
-.console-clear .ico {
-  width: 13px;
-  height: 13px;
 }
 
 .console-list {
