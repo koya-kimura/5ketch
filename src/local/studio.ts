@@ -35,13 +35,11 @@ import { LICENSES } from '../../shared/licenses.mjs';
 import { isCodeFileName, sanitizeCodeFileName } from '../../shared/validate.mjs';
 import { Drawer } from '../app/drawer';
 import { icon, type IconName } from '../app/icons';
-import { buildThemePanel } from '../app/theme';
 import type { AssetInfo, LibraryEntry, LocalPanel, SketchMeta, View } from '../app/types';
 import {
   copyToClipboard,
   createSketchFrame,
   el,
-  hudLibName,
   licenseInfo,
   previewUrl,
   showToast,
@@ -91,26 +89,25 @@ const editorTheme = EditorView.theme(
       cursor: 'pointer',
     },
     '.cm-activeLine': {
-      backgroundColor: 'color-mix(in srgb, var(--signal) 12%, transparent)',
+      backgroundColor: 'color-mix(in srgb, var(--text) 5%, transparent)',
     },
     '.cm-activeLineGutter': {
-      backgroundColor: 'var(--signal)',
-      color: 'var(--signal-text)',
+      backgroundColor: 'color-mix(in srgb, var(--text) 8%, transparent)',
+      color: 'var(--text)',
     },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-      backgroundColor: 'color-mix(in srgb, var(--signal) 40%, transparent)',
+      backgroundColor: 'color-mix(in srgb, var(--text) 18%, transparent)',
     },
     '.cm-cursor, .cm-dropCursor': {
       borderLeftColor: 'var(--text)',
     },
     '.cm-matchingBracket': {
-      backgroundColor: 'color-mix(in srgb, var(--signal) 30%, transparent)',
-      outline: '1px solid var(--text)',
+      backgroundColor: 'color-mix(in srgb, var(--text) 10%, transparent)',
     },
     '.cm-foldPlaceholder': {
-      backgroundColor: 'var(--bg)',
-      border: '1px solid var(--text)',
-      color: 'var(--text)',
+      backgroundColor: 'var(--surface)',
+      border: 'none',
+      color: 'var(--muted)',
       padding: '0 6px',
     },
   },
@@ -254,11 +251,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   });
   titleInput.value = meta.title;
 
-  const licenseBadge = el('button', {
-    class: 'license-badge',
-    type: 'button',
-    title: 'Click to cycle license',
-  });
+  const licenseBadge = el('span', { class: 'license-badge' });
 
   const panelNames: LocalPanel[] = ['meta', 'lib', 'files', 'set'];
   const panelTitles: Record<LocalPanel, string> = {
@@ -303,59 +296,19 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
   };
 
-  const modeNames: Mode[] = ['code', 'split', 'full'];
-  const modeIcons: Record<Mode, IconName> = { code: 'code', split: 'split', full: 'full' };
-  const modeKeys: Record<Mode, string> = { code: '1', split: '2', full: '3' };
-  const modeButtons = {} as Record<Mode, HTMLButtonElement>;
-  for (const name of modeNames) {
-    const btn = el(
-      'button',
-      {
-        class: `h-btn icon-btn${name === mode ? ' active' : ''}`,
-        type: 'button',
-        'data-mode': name,
-        title: `${name.toUpperCase()} view (${shortcutText(['Alt', modeKeys[name]])})`,
-        'aria-label': `${name.toUpperCase()} view`,
-      },
-      icon(modeIcons[name], 18),
-    );
-    btn.addEventListener('click', () => setMode(name));
-    modeButtons[name] = btn;
-  }
-
   const tabbar = el('div', { class: 'tabbar', role: 'tablist', 'aria-label': 'Files' });
   const editorHost = el('div', { class: 'editor-host' });
-  const statusFile = el('span', { class: 'status-file' });
-  const statusState = el('button', {
-    class: 'status-state',
-    type: 'button',
-    title: `Save all (${shortcutText(['Mod', 'S'])})`,
-  });
-  const statusPos = el('span', { class: 'status-pos' }, 'LN 1 / COL 1');
-  const statusBar = el('div', { class: 'editor-status' }, statusFile, statusState, statusPos);
-  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost, statusBar);
+  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost);
 
   const previewFrame = createSketchFrame(`${meta.title} preview`);
   previewFrame.classList.add('preview-frame');
   previewFrame.src = devPreviewUrl();
-  const hud = el('div', { class: 'preview-hud' });
-  const previewPane = el('div', { class: 'preview-pane' }, previewFrame, hud);
+  const previewPane = el('div', { class: 'preview-pane' }, previewFrame);
 
   let thumbnailBusy = false;
-  const captureBtn = el(
-    'button',
-    {
-      class: 'h-btn icon-btn',
-      type: 'button',
-      title: `Capture thumbnail (${shortcutText(['Mod', 'Alt', 'T'])})`,
-      'aria-label': 'Capture thumbnail',
-    },
-    icon('capture', 18),
-  );
   async function captureThumbnail(): Promise<void> {
     if (thumbnailBusy) return;
     thumbnailBusy = true;
-    captureBtn.disabled = true;
     try {
       await captureAndSaveThumbnail(id, previewFrame);
       showToast('THUMB_SAVED');
@@ -364,10 +317,8 @@ export async function createStudio(sketchId: string): Promise<View> {
       showToast(`THUMB_ERR: ${code}`);
     } finally {
       thumbnailBusy = false;
-      captureBtn.disabled = false;
     }
   }
-  captureBtn.addEventListener('click', () => void captureThumbnail());
   const onFrameMessage = (event: MessageEvent): void => {
     if (event.source !== previewFrame.contentWindow) return;
     const data = event.data as { type?: unknown } | null;
@@ -380,20 +331,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     editorPane,
     previewPane,
   );
-
-  const playBtn = el(
-    'button',
-    {
-      class: 'h-btn icon-btn',
-      type: 'button',
-      title: `Save & Run (${shortcutText(['Mod', 'Enter'])})`,
-      'aria-label': 'Save & Run',
-    },
-    icon('play', 18),
-  );
-  playBtn.addEventListener('click', () => void runPreview());
-  statusState.addEventListener('click', () => void manualSave());
-  licenseBadge.addEventListener('click', () => void cycleLicense());
 
   const header = el(
     'header',
@@ -408,7 +345,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       ),
       titleInput,
     ),
-    el('div', { class: 'header-group center' }, playBtn, modeButtons.code, modeButtons.split, modeButtons.full),
     el(
       'div',
       { class: 'header-group right' },
@@ -416,7 +352,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       drawerButtons.lib,
       drawerButtons.files,
       drawerButtons.set,
-      captureBtn,
       licenseBadge,
     ),
   );
@@ -453,7 +388,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   function updateLicenseBadge(): void {
     const license = licenseInfo(meta.license);
     licenseBadge.textContent = license.short;
-    licenseBadge.title = `${license.name} — click to cycle`;
+    licenseBadge.title = license.name;
   }
 
   function filesDirty(): boolean {
@@ -464,34 +399,11 @@ export async function createStudio(sketchId: string): Promise<View> {
     return metaCore(meta) !== metaCore(savedMeta);
   }
 
-  function updateStatus(): void {
-    statusFile.textContent = activeFile;
-    let text = 'SAVED';
-    let cls = 'status-state';
-    if (statusSaving) {
-      text = 'SAVING';
-      cls += ' saving';
-    } else if (filesDirty() || metaDirty()) {
-      text = 'DIRTY';
-      cls += ' dirty';
-    }
-    statusState.textContent = text;
-    statusState.className = cls;
-  }
+  function updateStatus(): void {}
 
-  function updateCursor(): void {
-    const head = view.state.selection.main.head;
-    const line = view.state.doc.lineAt(head);
-    statusPos.textContent = `LN ${line.number} / COL ${head - line.from + 1}`;
-  }
+  function updateCursor(): void {}
 
-  function updateHud(): void {
-    const enabled = registry.filter((entry) => entry.builtin || meta.libraries.includes(entry.id));
-    hud.replaceChildren(
-      ...enabled.map((entry) => el('span', { class: 'hud-item on', title: entry.name }, hudLibName(entry))),
-    );
-    hud.title = enabled.map((entry) => entry.name).join(', ');
-  }
+  function updateHud(): void {}
 
   function refreshTabDirty(): void {
     for (const tab of tabbar.querySelectorAll<HTMLElement>('.file-tab')) {
@@ -735,7 +647,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       el(
         'button',
         { class: 'tab-add-btn', type: 'button', title: 'New file', 'aria-label': 'New file', onclick: () => void addFile() },
-        '加',
+        icon('plus', 14),
       ),
     );
     tabbar.replaceChildren(fragment);
@@ -876,7 +788,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     mode = next;
     studioEl.classList.remove('mode-code', 'mode-split', 'mode-full');
     studioEl.classList.add(`mode-${next}`);
-    for (const name of modeNames) modeButtons[name].classList.toggle('active', name === next);
     storeMode(next);
     requestAnimationFrame(() => view.requestMeasure());
   }
@@ -898,16 +809,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       titleInput.blur();
     }
   });
-
-  async function cycleLicense(): Promise<void> {
-    const index = LICENSES.findIndex((license) => license.id === meta.license);
-    const next = LICENSES[(index + 1) % LICENSES.length];
-    meta.license = next.id;
-    updateLicenseBadge();
-    updateStatus();
-    const ok = await saveMetaNow();
-    if (ok) showToast(`LICENSE: ${next.short}`);
-  }
 
   /* ------------------------------------------------------------------ *
    * Drawer panels
@@ -944,7 +845,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   function buildSettingsPanel(): HTMLElement {
-    return el('div', { class: 'drawer-panel settings-panel' }, buildThemePanel(), buildShortcutsPanel());
+    return el('div', { class: 'drawer-panel settings-panel' }, buildShortcutsPanel());
   }
 
   function toggleRow(
@@ -1096,6 +997,19 @@ export async function createStudio(sketchId: string): Promise<View> {
       void copyToClipboard(meta.id).then((ok) => showToast(ok ? `COPIED: ${meta.id}` : 'COPY_ERR'));
     });
     panel.append(idRow);
+
+    panel.append(
+      el(
+        'button',
+        {
+          class: 'drawer-action-btn full',
+          type: 'button',
+          title: `Capture thumbnail (${shortcutText(['Mod', 'Alt', 'T'])})`,
+          onclick: () => void captureThumbnail(),
+        },
+        el('span', {}, 'CAPTURE THUMBNAIL'),
+      ),
+    );
 
     panel.append(
       el(

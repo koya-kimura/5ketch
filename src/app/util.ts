@@ -70,10 +70,6 @@ export function libDisplayName(entry: LibraryEntry): string {
   return entry.name || entry.id;
 }
 
-export function hudLibName(entry: LibraryEntry): string {
-  return libDisplayName(entry).replace(/\.js$/i, '').replace(/\.min$/i, '').toUpperCase();
-}
-
 let toastEl: HTMLElement | null = null;
 let toastTimer: number | null = null;
 

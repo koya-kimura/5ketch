@@ -62,14 +62,3 @@ export async function captureAndSaveThumbnail(id: string, frame: HTMLIFrameEleme
   const blob = await captureThumbnailFromFrame(frame);
   return api.saveThumbnail(id, blob);
 }
-
-/** Bridge the shortcut pressed inside the preview iframe (where parent keydown never fires). */
-export function bindIframeThumbnailShortcut(frame: HTMLIFrameElement, capture: () => void): () => void {
-  const onMessage = (event: MessageEvent): void => {
-    if (event.source !== frame.contentWindow) return;
-    const data = event.data as { type?: unknown } | null;
-    if (data && data.type === '5ketch:capture-shortcut') capture();
-  };
-  window.addEventListener('message', onMessage);
-  return () => window.removeEventListener('message', onMessage);
-}

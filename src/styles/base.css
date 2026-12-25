@@ -11,7 +11,7 @@
   --muted: #6f6f6a;
   --accent: #15803d;
   --accent-text: #ffffff;
-  /* Fixed gallery/editor signal green (independent from the theme accent). */
+  /* Fixed gallery/editor signal green. */
   --signal: #0f0;
   --signal-text: #000000;
   --syn-kw: #b4237c;
@@ -72,21 +72,28 @@ a {
 }
 
 .ico {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
   width: var(--ico-size, 1em);
   height: var(--ico-size, 1em);
+  vertical-align: middle;
+  pointer-events: none;
+}
+
+span.ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: var(--ico-size, 1em);
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0;
   text-indent: 0;
-  vertical-align: middle;
-  pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+svg.ico {
+  display: inline-block;
 }
 
 [hidden],
@@ -103,8 +110,8 @@ a:focus-visible,
 [role='button']:focus-visible,
 [role='switch']:focus-visible,
 [role='tab']:focus-visible {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 ::selection {
@@ -209,7 +216,11 @@ a:focus-visible,
   height: 18px;
 }
 
-.h-btn:hover,
+.h-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
 .h-btn.active,
 .h-btn.active:hover {
   background: var(--signal);
@@ -245,8 +256,8 @@ a:focus-visible,
 }
 
 .license-badge:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 /* =========================================
@@ -441,7 +452,6 @@ a:focus-visible,
 }
 
 .grid-new {
-  container-type: size;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -454,7 +464,6 @@ a:focus-visible,
 .grid-new .ico {
   width: 38%;
   height: 38%;
-  font-size: 40cqmin;
   color: var(--signal);
   z-index: 4;
 }
@@ -552,8 +561,8 @@ a:focus-visible,
 }
 
 .drawer-close:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .drawer-body {
@@ -567,74 +576,6 @@ a:focus-visible,
 .drawer-panel {
   display: flex;
   flex-direction: column;
-}
-
-/* Theme / color picker rows */
-.color-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 38px;
-  flex-shrink: 0;
-  padding: 0 12px;
-}
-
-.color-label {
-  color: var(--text);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-}
-
-.color-control {
-  display: flex;
-  align-items: center;
-}
-
-.color-hex {
-  width: 64px;
-  color: var(--muted);
-  font-size: 11px;
-  text-align: right;
-  margin-right: 8px;
-}
-
-.color-picker {
-  width: 28px;
-  height: 22px;
-  border: none;
-  background: var(--bg);
-  cursor: pointer;
-  padding: 0;
-}
-
-.color-picker::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-.color-picker::-webkit-color-swatch {
-  border: none;
-}
-
-.reset-btn {
-  width: 100%;
-  height: 36px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--muted);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.reset-btn .ico {
-  width: 14px;
-  height: 14px;
-}
-
-.reset-btn:hover {
-  background: var(--signal);
-  color: var(--signal-text);
 }
 
 /* =========================================
@@ -694,8 +635,7 @@ a:focus-visible,
 }
 
 .hud-item.on {
-  background: var(--signal);
-  color: var(--signal-text);
+  color: var(--text);
   font-weight: 700;
 }
 
@@ -754,7 +694,11 @@ a:focus-visible,
   white-space: nowrap;
 }
 
-.ro-tab:hover,
+.ro-tab:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
 .ro-tab.active,
 .ro-tab.active:hover {
   background: var(--signal);
@@ -767,10 +711,9 @@ a:focus-visible,
   align-items: center;
   flex-shrink: 0;
   padding: 0 10px;
-  background: var(--signal);
-  color: var(--signal-text);
+  color: var(--muted);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.08em;
 }
 
@@ -784,8 +727,8 @@ a:focus-visible,
 }
 
 .code-panel-close:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .ro-code {
@@ -867,8 +810,8 @@ a:focus-visible,
   z-index: 999;
   max-width: 72vw;
   padding: 6px 12px;
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--text);
+  color: var(--bg);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;

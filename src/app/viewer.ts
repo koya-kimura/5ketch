@@ -1,8 +1,6 @@
 import { buildReadOnlyCode } from './code-view';
 import { fetchSketchCode } from './data';
-import { Drawer } from './drawer';
 import { icon } from './icons';
-import { buildThemePanel } from './theme';
 import { createSketchFrame, el, licenseInfo, previewUrl, showToast } from './util';
 import type { SketchSummary, View } from './types';
 
@@ -13,15 +11,6 @@ export interface ViewerOptions {
 }
 
 export function mountViewer({ sketch, local = false, onCaptureThumbnail }: ViewerOptions): View {
-  const drawer = new Drawer();
-  const setBtn = el(
-    'button',
-    { class: 'h-btn icon-btn', type: 'button', title: 'Settings', 'aria-label': 'Settings', 'data-drawer': 'set' },
-    icon('settings', 18),
-  );
-  setBtn.addEventListener('click', () => drawer.toggle('set', 'SETTINGS', buildThemePanel));
-  drawer.onChange = (name) => setBtn.classList.toggle('active', name === 'set');
-
   if (!sketch) {
     const back = el(
       'a',
@@ -32,7 +21,6 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
       'header',
       { class: 'header' },
       el('div', { class: 'header-group left' }, back, el('span', { class: 'header-title' }, 'NOT FOUND')),
-      el('div', { class: 'header-group right' }, setBtn),
     );
     const body = el(
       'div',
@@ -41,8 +29,7 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
       el('a', { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' }, icon('back', 18)),
     );
     return {
-      el: el('div', {}, header, el('main', { class: 'workspace' }, body), drawer.el),
-      destroy: () => drawer.destroy(),
+      el: el('div', {}, header, el('main', { class: 'workspace' }, body)),
     };
   }
 
@@ -185,29 +172,12 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
     );
   }
 
-  let captureBtn: HTMLButtonElement | null = null;
-  if (local && onCaptureThumbnail) {
-    captureBtn = el(
-      'button',
-      {
-        class: 'h-btn icon-btn',
-        type: 'button',
-        title: 'Capture thumbnail (Cmd/Ctrl+Alt+T)',
-        'aria-label': 'Capture thumbnail',
-      },
-      icon('capture', 18),
-    );
-    captureBtn.addEventListener('click', () => void captureThumb());
-    right.append(captureBtn);
-  }
-
   const fullBtn = el(
     'button',
     { class: 'h-btn icon-btn', type: 'button', title: 'Fullscreen', 'aria-label': 'Fullscreen' },
     icon('full', 18),
   );
   right.append(fullBtn);
-  right.append(setBtn);
 
   if (license.url) {
     right.append(
@@ -238,12 +208,10 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
   async function captureThumb(): Promise<void> {
     if (thumbnailBusy || !onCaptureThumbnail) return;
     thumbnailBusy = true;
-    if (captureBtn) captureBtn.disabled = true;
     try {
       await onCaptureThumbnail(frame);
     } finally {
       thumbnailBusy = false;
-      if (captureBtn) captureBtn.disabled = false;
     }
   }
 
@@ -277,7 +245,7 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
       void captureThumb();
       return;
     }
-    if (event.key === 'Escape' && codeOpen && !drawer.current) toggleCode(false);
+    if (event.key === 'Escape' && codeOpen) toggleCode(false);
   };
   window.addEventListener('keydown', onKeyDown);
 
@@ -288,7 +256,7 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
   };
   if (local && onCaptureThumbnail) window.addEventListener('message', onFrameMessage);
 
-  const rootEl = el('div', {}, header, el('main', { class: 'workspace' }, viewEl), drawer.el);
+  const rootEl = el('div', {}, header, el('main', { class: 'workspace' }, viewEl));
 
   return {
     el: rootEl,
@@ -296,7 +264,6 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
       window.removeEventListener('keydown', onKeyDown);
       if (local && onCaptureThumbnail) window.removeEventListener('message', onFrameMessage);
       codeRequest += 1;
-      drawer.destroy();
     },
   };
 }

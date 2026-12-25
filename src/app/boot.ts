@@ -18,7 +18,7 @@ function parseRoute(hash: string): Route {
   return { name: 'gallery' };
 }
 
-/** Public (static) mode: gallery, viewer, license, optional read-only code, theme. */
+/** Public (static) mode: gallery, viewer, license, optional read-only code. */
 export async function bootPublic(root: HTMLElement): Promise<void> {
   let current: View | null = null;
   let manifest: Manifest | null = null;

@@ -12,8 +12,8 @@
 }
 
 .title-input:focus {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .studio-view {
@@ -123,7 +123,11 @@
   user-select: none;
 }
 
-.file-tab:hover,
+.file-tab:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
 .file-tab.active,
 .file-tab.active:hover {
   background: var(--signal);
@@ -187,16 +191,16 @@
 }
 
 .tab-add-btn:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .tab-rename {
   width: 150px;
   height: 100%;
   padding: 0 8px;
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -216,59 +220,6 @@
 
 .editor-host .cm-editor.cm-focused {
   outline: none;
-}
-
-/* ---------- Status bar ---------- */
-.editor-status {
-  position: relative;
-  z-index: 1;
-  height: 24px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 12px;
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.status-file {
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.status-state {
-  padding: 0 6px;
-  height: 100%;
-  color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-}
-
-.status-state:hover {
-  background: var(--signal);
-  color: var(--signal-text);
-}
-
-.status-state.dirty,
-.status-state.saving {
-  background: var(--signal);
-  color: var(--signal-text);
-  font-weight: 700;
-}
-
-.status-state.error,
-.status-state.error:hover {
-  background: var(--text);
-  color: var(--signal);
-  font-weight: 700;
-}
-
-.status-pos {
-  white-space: nowrap;
 }
 
 /* ---------- Drawer forms ---------- */
@@ -291,8 +242,8 @@
 }
 
 .drawer-input:focus {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .drawer-action-btn {
@@ -311,8 +262,8 @@
 }
 
 .drawer-action-btn:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .drawer-action-btn.full {
@@ -323,8 +274,8 @@
 }
 
 .drawer-action-btn.full:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 /* ---------- Library rows + toggles ---------- */
@@ -363,10 +314,9 @@
   align-items: center;
   flex-shrink: 0;
   padding: 0 10px;
-  background: var(--signal);
-  color: var(--signal-text);
+  color: var(--muted);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.08em;
 }
 
@@ -381,8 +331,8 @@
 }
 
 .lib-row-btn:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .toggle-btn {
@@ -414,7 +364,11 @@
 }
 
 .toggle-btn:hover,
-.toggle-btn:focus-visible,
+.toggle-btn:focus-visible {
+  background: var(--surface);
+  color: var(--text);
+}
+
 .toggle-btn.on,
 .toggle-btn.on:hover,
 .toggle-btn.on:focus-visible {
@@ -457,8 +411,8 @@
 
 .meta-input:focus,
 .meta-select:focus {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .meta-select {
@@ -488,8 +442,8 @@
 }
 
 .meta-id:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .danger-btn {
@@ -502,8 +456,8 @@
 }
 
 .danger-btn:hover {
-  background: var(--text);
-  color: var(--signal);
+  background: var(--surface);
+  color: var(--text);
 }
 
 /* ---------- Assets ---------- */
@@ -523,8 +477,8 @@
 
 .dropzone:hover,
 .dropzone.dragover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .asset-row {
@@ -557,8 +511,8 @@
 
 .asset-copy:hover,
 .asset-del:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .empty-row {
@@ -622,7 +576,7 @@
 .lib-row-btn:hover .ico,
 .asset-copy:hover .ico,
 .asset-del:hover .ico {
-  color: var(--signal-text);
+  color: var(--text);
 }
 
 /* ---------- Settings: shortcut reference ---------- */
@@ -686,28 +640,8 @@
   align-items: flex-start;
   justify-content: center;
   padding: 12vh 16px 16px;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--text) 18%, transparent);
   overflow: hidden;
-}
-
-.quick-pick-backdrop::before {
-  content: '5ketch';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text);
-  font-family: 'Jost Variable', 'Jost', 'Hiragino Sans', 'Yu Gothic', sans-serif;
-  font-size: clamp(84px, 21vw, 320px);
-  font-weight: 500;
-  line-height: 0.8;
-  letter-spacing: -0.055em;
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 .quick-pick-panel {
@@ -816,18 +750,6 @@
 .grid-card:focus-visible {
   outline: 2px solid var(--signal);
   outline-offset: -3px;
-}
-
-.reset-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.reset-btn .ico {
-  width: 14px;
-  height: 14px;
 }
 
 .drawer-action-btn {
