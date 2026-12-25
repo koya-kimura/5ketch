@@ -1,7 +1,6 @@
 import {
   CIRCLE_MASK_RATIO,
   DEFAULT_BOIDS_PARAMS,
-  randomBoidSize,
   stepBoids,
   type BoidsBody,
   type BoidsParams,
@@ -37,6 +36,8 @@ interface ParamDef {
 }
 
 const NEW_BUTTON_COUNT = 5;
+const SIZE_MIN = 20;
+const SIZE_MAX = 400;
 
 const PARAM_DEFS: ParamDef[] = [
   { key: 'maxSpeed', label: 'MAX_SPEED', min: 0, max: 600, step: 10, digits: 0 },
@@ -49,7 +50,7 @@ const PARAM_DEFS: ParamDef[] = [
   { key: 'cohesionRadius', label: 'COHESION_RADIUS', min: 0, max: 800, step: 10, digits: 0 },
   { key: 'boundaryRadius', label: 'BOUNDARY_RADIUS', min: 0.8, max: 2, step: 0.02, digits: 2 },
   { key: 'boundaryWeight', label: 'BOUNDARY_WEIGHT', min: 0, max: 10, step: 0.1, digits: 1 },
-  { key: 'sizePow', label: 'SIZE_POW', min: 0.25, max: 5, step: 0.25, digits: 2 },
+  { key: 'size', label: 'SIZE', min: SIZE_MIN, max: SIZE_MAX, step: 5, digits: 0 },
 ];
 
 function clamp(value: number, min: number, max: number): number {
@@ -281,13 +282,25 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
     card.style.transform = `translate3d(${left.toFixed(2)}px, ${top.toFixed(2)}px, 0)`;
   }
 
+  function syncBodySize(item: BoidCard, size: number): void {
+    if (item.body.size !== size) {
+      item.body.size = size;
+      item.body.radius = size * (CIRCLE_MASK_RATIO / 2);
+      item.card.style.width = `${size}px`;
+      item.card.style.height = `${size}px`;
+    }
+    applyBodyTransform(item.card, item.body);
+  }
+
   function stepScene(now: number): void {
     boidsRaf = 0;
     if (boidBodies.length === 0) return;
     const dt = Math.min(0.033, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     stepBoids(boidBodies, dt, viewWidth, viewHeight, params);
-    for (const item of boidCards) applyBodyTransform(item.card, item.body);
+    // SIZE also applies to the running simulation (not only on reset).
+    const size = clamp(params.size, SIZE_MIN, SIZE_MAX);
+    for (const item of boidCards) syncBodySize(item, size);
     boidsRaf = requestAnimationFrame(stepScene);
   }
 
@@ -306,9 +319,9 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
     const minY = -marginY;
     const maxY = viewHeight + marginY;
     const speedBase = Math.max(0, params.maxSpeed);
+    const size = clamp(params.size, SIZE_MIN, SIZE_MAX);
 
     for (const entry of entries) {
-      const size = randomBoidSize(Math.random, params.sizePow);
       const angle = Math.random() * Math.PI * 2;
       const speed = speedBase * (0.35 + Math.random() * 0.5);
       const body: BoidsBody = {

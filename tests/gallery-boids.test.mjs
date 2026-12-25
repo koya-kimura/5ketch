@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BOID_SIZE_LEVELS,
   CIRCLE_MASK_RATIO,
   DEFAULT_BOIDS_PARAMS,
   averageSpeed,
   boundaryAcceleration,
   isInsideBoundary,
-  randomBoidSize,
   steeringAcceleration,
   stepBoids,
 } from '../src/app/gallery-boids.ts';
@@ -24,24 +22,9 @@ function rngFrom(seed) {
   };
 }
 
-test('circle sizes are five discrete levels and pow-distributed', () => {
-  assert.equal(BOID_SIZE_LEVELS.length, 5);
+test('default circle size is a single 65px value (about 1.3x the old 50px minimum)', () => {
   assert.equal(CIRCLE_MASK_RATIO, 0.8);
-  assert.equal(randomBoidSize(() => 0), BOID_SIZE_LEVELS[0]);
-  assert.equal(randomBoidSize(() => 0.999999), BOID_SIZE_LEVELS[4]);
-  assert.equal(randomBoidSize(() => 0.999999, 1), BOID_SIZE_LEVELS[4]);
-
-  const rng = rngFrom(123456789);
-  const generated = Array.from({ length: 400 }, () => randomBoidSize(rng, 2));
-  assert.ok(generated.every((size) => BOID_SIZE_LEVELS.includes(size)));
-  assert.equal(new Set(generated).size, 5);
-  const counts = BOID_SIZE_LEVELS.map((level) => generated.filter((size) => size === level).length);
-  assert.ok(counts[0] > counts[1] && counts[1] > counts[4], `counts ${counts}`);
-
-  const uniformCounts = BOID_SIZE_LEVELS.map(
-    (level) => Array.from({ length: 1000 }, () => randomBoidSize(rng, 1)).filter((size) => size === level).length,
-  );
-  assert.ok(Math.max(...uniformCounts) - Math.min(...uniformCounts) < 140, `uniform ${uniformCounts}`);
+  assert.equal(DEFAULT_BOIDS_PARAMS.size, 65);
 });
 
 test('CalculateSteeringForce aims at maxSpeed and clamps by maxForce', () => {
@@ -216,6 +199,6 @@ test('default Boids parameter keys are all exposed by the panel definitions', ()
     'cohesionRadius',
     'boundaryRadius',
     'boundaryWeight',
-    'sizePow',
+    'size',
   ]);
 });

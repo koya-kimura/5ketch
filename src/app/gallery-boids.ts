@@ -9,8 +9,8 @@
  */
 
 export const CIRCLE_MASK_RATIO = 0.8;
-/** Five discrete thumbnail sizes (box size; visible circle is 80%). */
-export const BOID_SIZE_LEVELS = [50, 78, 114, 160, 220] as const;
+/** Default box size in px: about 1.3x the previous 50px minimum. */
+export const DEFAULT_BOID_SIZE = 65;
 
 export interface BoidsParams {
   maxSpeed: number;
@@ -24,8 +24,8 @@ export interface BoidsParams {
   /** Boundary scale relative to the viewport (1 = screen edge, 1.12 = 12% margin outside). */
   boundaryRadius: number;
   boundaryWeight: number;
-  /** Size distribution power applied on reset. */
-  sizePow: number;
+  /** Box size in px; applied live to all circles. */
+  size: number;
 }
 
 export const DEFAULT_BOIDS_PARAMS: BoidsParams = {
@@ -39,7 +39,7 @@ export const DEFAULT_BOIDS_PARAMS: BoidsParams = {
   cohesionRadius: 170,
   boundaryRadius: 1.12,
   boundaryWeight: 2,
-  sizePow: 2,
+  size: DEFAULT_BOID_SIZE,
 };
 
 export interface BoidsBody {
@@ -57,18 +57,6 @@ function clamp(value: number, min: number, max: number): number {
 
 function safeNumber(value: number, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
-}
-
-/** Pick one of the five sizes using pow(random, power). */
-export function randomBoidSize(
-  rng: () => number = Math.random,
-  power = DEFAULT_BOIDS_PARAMS.sizePow,
-): number {
-  const p = Number.isFinite(power) ? Math.max(0.05, power) : 1;
-  const u = Math.max(0, Math.min(1, rng()));
-  const t = Math.max(0, Math.min(0.999999, Math.pow(u, p)));
-  const index = Math.min(BOID_SIZE_LEVELS.length - 1, Math.floor(t * BOID_SIZE_LEVELS.length));
-  return BOID_SIZE_LEVELS[index];
 }
 
 export function clampMagnitude(x: number, y: number, max: number): { x: number; y: number } {
