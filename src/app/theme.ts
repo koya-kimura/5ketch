@@ -1,22 +1,23 @@
+import { icon } from './icons';
 import { el, showToast } from './util';
 
 /** Every editable color token. Values are written to :root as CSS variables. */
 export const THEME_TOKENS: ReadonlyArray<readonly [name: string, defaultValue: string]> = [
-  ['--bg', '#0d0d0d'],
-  ['--surface', '#141414'],
-  ['--border', '#2e2e2e'],
-  ['--text', '#e6e6e6'],
-  ['--muted', '#777777'],
-  ['--accent', '#58c4ff'],
-  ['--accent-text', '#000000'],
-  ['--syn-kw', '#ff79c6'],
-  ['--syn-fn', '#58c4ff'],
-  ['--syn-str', '#a6e22e'],
-  ['--syn-num', '#ffb86c'],
-  ['--syn-com', '#666666'],
+  ['--bg', '#ffffff'],
+  ['--surface', '#f7f7f5'],
+  ['--border', '#d7d7d2'],
+  ['--text', '#111111'],
+  ['--muted', '#6f6f6a'],
+  ['--accent', '#15803d'],
+  ['--accent-text', '#ffffff'],
+  ['--syn-kw', '#b4237c'],
+  ['--syn-fn', '#1d5fd0'],
+  ['--syn-str', '#1a7f37'],
+  ['--syn-num', '#b45309'],
+  ['--syn-com', '#87877f'],
 ];
 
-const STORAGE_KEY = '5ketch.theme.v1';
+const STORAGE_KEY = '5ketch.theme.v2';
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 type Theme = Record<string, string>;
@@ -111,7 +112,8 @@ export function buildThemePanel(): HTMLElement {
           showToast('RESET_OK');
         },
       },
-      'RESET',
+      icon('reset', 14),
+      el('span', {}, 'RESET'),
     ),
   );
   return panel;

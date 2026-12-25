@@ -1,3 +1,4 @@
+import { icon } from './icons';
 import { el } from './util';
 
 /**
@@ -11,18 +12,18 @@ export class Drawer {
   current: string | null = null;
   onChange: ((name: string | null) => void) | null = null;
 
-  constructor() {
+  constructor(options: { fullHeight?: boolean } = {}) {
     this.titleEl = el('span', { class: 'drawer-title' });
     this.body = el('div', { class: 'drawer-body' });
     const closeBtn = el(
       'button',
       { class: 'drawer-close', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close panel' },
-      '×',
+      icon('close', 20),
     );
     closeBtn.addEventListener('click', () => this.close());
     this.el = el(
       'aside',
-      { class: 'drawer hidden', 'aria-hidden': 'true' },
+      { class: `drawer hidden${options.fullHeight ? ' drawer-full' : ''}`, 'aria-hidden': 'true' },
       el('div', { class: 'drawer-header' }, this.titleEl, closeBtn),
       this.body,
     );

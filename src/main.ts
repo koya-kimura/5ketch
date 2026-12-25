@@ -1,3 +1,4 @@
+import '@fontsource-variable/jost';
 import './styles/base.css';
 import { initTheme } from './app/theme';
 

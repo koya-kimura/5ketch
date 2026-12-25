@@ -1,6 +1,7 @@
 import { buildReadOnlyCode } from './code-view';
 import { fetchSketchCode } from './data';
 import { Drawer } from './drawer';
+import { icon } from './icons';
 import { buildThemePanel } from './theme';
 import { createSketchFrame, el, licenseInfo, previewUrl, showToast } from './util';
 import type { SketchSummary, View } from './types';
@@ -12,12 +13,20 @@ export interface ViewerOptions {
 
 export function mountViewer({ sketch, local = false }: ViewerOptions): View {
   const drawer = new Drawer();
-  const setBtn = el('button', { class: 'h-btn', type: 'button', title: 'Colors', 'data-drawer': 'set' }, 'SET');
-  setBtn.addEventListener('click', () => drawer.toggle('set', 'SET', buildThemePanel));
+  const setBtn = el(
+    'button',
+    { class: 'h-btn icon-btn', type: 'button', title: 'Settings', 'aria-label': 'Settings', 'data-drawer': 'set' },
+    icon('settings', 18),
+  );
+  setBtn.addEventListener('click', () => drawer.toggle('set', 'SETTINGS', buildThemePanel));
   drawer.onChange = (name) => setBtn.classList.toggle('active', name === 'set');
 
   if (!sketch) {
-    const back = el('a', { class: 'h-btn', href: '#/', title: 'Back to gallery' }, '← GRID');
+    const back = el(
+      'a',
+      { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' },
+      icon('back', 18),
+    );
     const header = el(
       'header',
       { class: 'header' },
@@ -28,7 +37,7 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
       'div',
       { class: 'message-view' },
       el('div', {}, 'NO SUCH SKETCH'),
-      el('a', { class: 'h-btn', href: '#/' }, '← GRID'),
+      el('a', { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' }, icon('back', 18)),
     );
     return {
       el: el('div', {}, header, el('main', { class: 'workspace' }, body), drawer.el),
@@ -42,9 +51,12 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
   const left = el(
     'div',
     { class: 'header-group left' },
-    el('a', { class: 'h-btn', href: '#/', title: 'Back to gallery' }, '← GRID'),
+    el(
+      'a',
+      { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' },
+      icon('back', 18),
+    ),
     el('span', { class: 'header-title', title: current.title }, current.title),
-    local && !current.public ? el('span', { class: 'count' }, 'DRAFT') : null,
   );
 
   const right = el('div', { class: 'header-group right' });
@@ -105,7 +117,7 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
     const closeBtn = el(
       'button',
       { class: 'code-panel-close', type: 'button', title: 'Close code', 'aria-label': 'Close code', onclick: () => toggleCode(false) },
-      '×',
+      icon('close', 18),
     );
     codePanel = el(
       'aside',
@@ -144,8 +156,14 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
   if (current.showCode) {
     codeBtn = el(
       'button',
-      { class: 'h-btn accent-outline', type: 'button', title: 'View source (read-only)', 'aria-pressed': 'false' },
-      'CODE',
+      {
+        class: 'h-btn icon-btn accent-outline',
+        type: 'button',
+        title: 'View source (read-only)',
+        'aria-label': 'View source (read-only)',
+        'aria-pressed': 'false',
+      },
+      icon('code', 18),
     );
     codeBtn.addEventListener('click', () => toggleCode());
     right.append(codeBtn);
@@ -156,16 +174,21 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
       el(
         'a',
         {
-          class: 'h-btn accent-outline',
+          class: 'h-btn icon-btn accent-outline',
           href: `#/edit/${encodeURIComponent(current.id)}`,
           title: 'Open in editor',
+          'aria-label': 'Open in editor',
         },
-        'EDIT',
+        icon('edit', 18),
       ),
     );
   }
 
-  const fullBtn = el('button', { class: 'h-btn', type: 'button', title: 'Fullscreen' }, 'FULL');
+  const fullBtn = el(
+    'button',
+    { class: 'h-btn icon-btn', type: 'button', title: 'Fullscreen', 'aria-label': 'Fullscreen' },
+    icon('full', 18),
+  );
   right.append(fullBtn);
   right.append(setBtn);
 
@@ -181,6 +204,7 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
           title: `${license.name} (opens license)`,
         },
         license.short,
+        license.url ? icon('external', 11) : null,
       ),
     );
   } else {
@@ -194,7 +218,6 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
   frame.src = previewUrl(current.previewUrl);
 
   const hud = el('div', { class: 'preview-hud' });
-  if (local && !current.public) hud.append(el('span', { class: 'hud-item on' }, 'DRAFT'));
   hud.append(el('span', { class: 'hud-item', title: 'Created' }, current.createdAt));
   if (current.tags.length > 0) {
     hud.append(
