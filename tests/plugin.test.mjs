@@ -68,12 +68,12 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(previewRes.status, 200);
     const previewHtml = await previewRes.text();
     assert.match(previewHtml, /<base href="\.\.\/\.\.\/">/);
-    assert.match(previewHtml, /libs\/p5\.min\.js/);
-    assert.ok(previewHtml.indexOf('p5.min.js') < previewHtml.indexOf('easing.js'));
+    assert.match(previewHtml, /libs\/p5\.js/);
+    assert.ok(previewHtml.indexOf('libs/p5.js') < previewHtml.indexOf('easing.js'));
     assert.ok(previewHtml.indexOf('easing.js') < previewHtml.indexOf(`sketches/${id}/sketch.js`));
     assert.match(previewHtml, /5ketch:capture-thumbnail/);
     assert.match(previewHtml, /5ketch:console/);
-    assert.ok(previewHtml.indexOf('5ketch:console') < previewHtml.indexOf('p5.min.js'));
+    assert.ok(previewHtml.indexOf('5ketch:console') < previewHtml.indexOf('libs/p5.js'));
 
     const thumbRes = await fetch(`${base}/sketches/${id}/thumb.webp`);
     assert.equal(thumbRes.status, 200);

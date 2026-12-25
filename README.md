@@ -48,7 +48,7 @@ npm run dev
 # → http://localhost:5173 を開く（localhost 専用）
 ```
 
-p5.js（1.11.13）と p5.sound（1.0.1）は `libs/` に同梱済みです。`libs/p5.min.js` を入れ直したい場合のみ `npm run vendor:p5` を実行します。
+p5.js（1.11.13）と p5.sound（1.0.1）は `libs/` に同梱済みです。`libs/p5.min.js` / `libs/p5.js` を入れ直したい場合のみ `npm run vendor:p5` を実行します。
 
 ### macOS でダブルクリック起動
 
@@ -68,7 +68,7 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 | `npm run check` | TypeScript 型チェック + ユニットテスト（`node --test`） |
 | `npm run test` | ユニットテストのみ |
 | `npm run new -- "作品名"` | CLI から下書き作品を作成（`sketches/<日付-slug>/`、非公開） |
-| `npm run vendor:p5` | `node_modules/p5` から `libs/p5.min.js` 等を再コピー |
+| `npm run vendor:p5` | `node_modules/p5` から `libs/p5.js`（dev用）・`libs/p5.min.js`（公開用）等を再コピー |
 | `npm run thumbnails` | 全作品のサムネイルを撮影して `sketches/<id>/thumb.webp` に保存（初回のみ `npx playwright install chromium`） |
 | `npm run thumbnails -- --missing` | サムネイルがない作品だけ撮影 |
 | `npm run thumbnails -- <id> ...` | 指定した作品だけ撮影し直す |
@@ -97,6 +97,7 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 - **コマンドパレット / クイックオープン**: `Cmd/Ctrl + Shift + P`（または `F1`）でコマンド検索、`Cmd/Ctrl + P` でコードタブ検索。`↑↓` で選択、`Enter` で実行、`Esc` で閉じます。
 - CodeMirror 6 により行番号、JS シンタックスハイライト、コード折りたたみ（行番号横の矢印）、Undo/Redo、括弧補完が使えます。
 - **コンソール**: エディタ左下（コードの下）に高さ **20vh**（最低 88px）で常時表示されます。プレビュー iframe の `console.log` / `info` / `warn` / `error` / `debug`、未捕捉エラー、未処理 Promise 拒否を表示し、warn は琥珀色・error はピンク色になります。ヘッダー右のゴミ箱アイコンでクリア、コード内の `console.clear()` でもクリアでき、プレビュー再実行時は自動でクリアされます。開発用ブリッジ経由で取得し、公開ビルドには含みません。
+  - ローカルのプレビューだけ **引数チェック（Friendly Error System）が有効な非圧縮 `libs/p5.js`** を読み込みます（公開ビルドは軽量な `libs/p5.min.js`）。そのため `circle()` の引数不足など p5 の警告もコンソールに表示されます。編集内容は保存済みコードが実行されるので、変更後は `Cmd/Ctrl + Enter`（またはコマンドパレットの Run）で再実行してください。
 - **検索・置換**: `Cmd/Ctrl + F` で検索パネルを開閉します（開いているときにもう一度押すと閉じる。検索欄にフォーカスがある状態でもトグル）。置換も可能。`F3` / `Shift + F3` で次/前の一致へ移動。`Cmd/Ctrl + G` で行番号へジャンプ。
 - **複数選択**: `Cmd/Ctrl + D` で次の同じ語を追加選択、`Cmd/Ctrl + Shift + L` で同じ語をすべて選択。
 - **コードフォーマット**: `Shift + Alt + F` で Prettier（babel parser）によりアクティブファイルを整形します（未保存の変更はそのまま、保存は別途）。
@@ -182,7 +183,8 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 │     └─ bar.ttf
 ├─ libs/                        # ライブラリ登録庫（Git 管理）
 │  ├─ registry.json
-│  ├─ p5.min.js                 # p5 1.11.13（LGPL-2.1, libs/p5.LICENSE.txt）
+│  ├─ p5.js                     # p5 1.11.13 非圧縮（devプレビュー専用・引数チェック有効）
+│  ├─ p5.min.js                 # p5 1.11.13（公開ビルド用, LGPL-2.1, libs/p5.LICENSE.txt）
 │  ├─ p5.sound.min.js           # p5.sound 1.0.1
 │  └─ easing.js                 # 自作グローバルライブラリの例
 ├─ shared/                      # ブラウザ / Node 共用の純粋ロジック（検証・実行HTML・ライセンス）

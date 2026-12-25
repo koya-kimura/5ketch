@@ -770,7 +770,7 @@ export function addLocalLibrary(root, originalName, buffer) {
   if (!isLibFileName(fileName)) throw new StoreError(400, 'BAD_FILE_NAME', 'Invalid library file name');
   const registry = readRegistry(root);
   const existing = registry.libraries.find((entry) => entry.src === `libs/${fileName}`) || null;
-  if (existing && existing.builtin) {
+  if (fileName === 'p5.js' || (existing && existing.builtin)) {
     throw new StoreError(409, 'RESERVED_NAME', 'Built-in library files cannot be overwritten');
   }
   const target = resolveInside(root, 'libs', fileName);
@@ -894,7 +894,12 @@ export function buildManifest(root, { mode = 'dev' } = {}) {
 export function buildRuntimePreviewHtml(root, id) {
   const meta = readSketchMeta(root, id);
   const registry = readRegistry(root);
-  const libs = runtimeLibs(registry, meta.libraries);
+  // Dev preview uses the unminified p5.js build: only that build includes the
+  // Friendly Error System (p5.min.js strips parameter validation and warnings).
+  const hasDevP5 = fs.existsSync(resolveInside(root, 'libs', 'p5.js'));
+  const libs = runtimeLibs(registry, meta.libraries).map((lib) =>
+    hasDevP5 && lib.id === 'p5' && lib.src === 'libs/p5.min.js' ? { ...lib, src: 'libs/p5.js' } : lib,
+  );
   return renderRuntimeHtml({
     id,
     title: meta.title,

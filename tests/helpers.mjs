@@ -13,6 +13,7 @@ export function makeFixture() {
     path.join(root, 'sketches', '_template', 'sketch.js'),
     '// template\nfunction setup() {}\n',
   );
+  fs.writeFileSync(path.join(root, 'libs', 'p5.js'), '/* p5 dev stub (FES enabled build) */\n');
   fs.writeFileSync(path.join(root, 'libs', 'p5.min.js'), '/* p5 stub */\n');
   fs.writeFileSync(path.join(root, 'libs', 'p5.sound.min.js'), '/* p5.sound stub */\n');
   fs.writeFileSync(path.join(root, 'libs', 'easing.js'), 'const Easing = {};\n');

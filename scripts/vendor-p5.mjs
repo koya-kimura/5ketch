@@ -7,6 +7,7 @@ const p5Dir = path.join(root, 'node_modules', 'p5');
 const libsDir = path.join(root, 'libs');
 
 const copies = [
+  ['lib/p5.js', 'p5.js'],
   ['lib/p5.min.js', 'p5.min.js'],
   ['lib/addons/p5.sound.min.js', 'p5.sound.min.js'],
   ['license.txt', 'p5.LICENSE.txt'],

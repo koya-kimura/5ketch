@@ -49,7 +49,7 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
    - 静的 GET（`/assets/*`、`/sketches/*`、`/libs/*`）だけ `Access-Control-Allow-Origin: *`（sandbox iframe のフォント/JSON/画像読み込みに必要）。`/api` には付けない。
 
 5. **p5 は 1.11.x 固定・同梱**
-   - `libs/p5.min.js` / `libs/p5.sound.min.js` は p5 1.11.13 パッケージ由来（devDependency `p5` を `npm run vendor:p5` でコピー）。p5 2.x は互換性がないため上げない。CDN 読み込みにしない（オフライン開発のため）。
+   - `libs/p5.js` / `libs/p5.min.js` / `libs/p5.sound.min.js` は p5 1.11.13 パッケージ由来（devDependency `p5` を `npm run vendor:p5` でコピー）。p5 2.x は互換性がないため上げない。CDN 読み込みにしない（オフライン開発のため）。**dev プレビュー（`buildRuntimePreviewHtml`）は引数チェック FES が有効な非圧縮 `libs/p5.js` を読み、公開ビルド（`build-static.mjs`）は `libs/p5.min.js` をコピーする**（`p5.min.js` は FES が無効で `circle()` の引数不足なども警告しない）。`p5.js` は `addLocalLibrary` で上書き禁止（`RESERVED_NAME`）。
 
 ## ディレクトリと責務
 

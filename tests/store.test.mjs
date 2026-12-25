@@ -399,6 +399,7 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     expectStoreError(() => addRemoteLibrary(fx.root, 'ftp://example.com/x.js'), 'BAD_URL');
     expectStoreError(() => addRemoteLibrary(fx.root, 'https://user:pass@example.com/x.js'), 'BAD_URL');
     expectStoreError(() => addLocalLibrary(fx.root, 'p5.min.js', Buffer.from('//x')), 'RESERVED_NAME');
+    expectStoreError(() => addLocalLibrary(fx.root, 'p5.js', Buffer.from('//x')), 'RESERVED_NAME');
 
     saveSketchMeta(fx.root, id, { libraries: ['my-class', 'noise'] });
     assert.deepEqual(readSketchMeta(fx.root, id).libraries, ['my-class', 'noise']);
@@ -408,7 +409,7 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     assert.ok(html.includes('<base href="../../">'));
     assert.ok(html.includes('5ketch:console'));
     assert.deepEqual(srcs, [
-      'libs/p5.min.js',
+      'libs/p5.js', // dev preview: unminified p5 with Friendly Error System
       'libs/My_Class.js',
       'https://cdn.example.com/lib/Noise.js',
       `sketches/${id}/sketch.js`,
