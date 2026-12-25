@@ -177,7 +177,7 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 │  ├─ store.mjs                 # ファイル I/O・検証・パス封じ込め・マニフェスト
 │  └─ local-plugin.mjs          # dev 専用 Vite プラグイン（/api, 実行HTML, 静的配信）
 ├─ src/
-│  ├─ app/                      # 公開にも含まれる UI（ギャラリー / Boids 円形シーン・パラメータパネル / アイコン / ビューア / RO コード表示）
+│  ├─ app/                      # 公開にも含まれる UI（ギャラリー / Boids 円形シーン・パラメータパネル / アイコン / ビューア / 読み取り専用コード表示）
 │  ├─ local/                    # ★ローカル専用（エディタ / API クライアント / クイックピック / ショートカット定義 / サムネイル撮影）→ 本番で除去
 │  ├─ styles/base.css           # 公開共通 CSS（共通カラー変数・レイアウト）
 │  └─ styles/studio.css         # ★ローカル専用 CSS

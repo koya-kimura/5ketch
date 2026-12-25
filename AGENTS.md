@@ -61,7 +61,7 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 | `shared/` | ブラウザ/Node 共用の純粋ロジック（`licenses` / `validate` / `runtime`）。Node API・DOM 依存を持ち込まない。`renderRuntimeHtml({ thumbnailBridge })` は dev プレビュー用の撮影ブリッジを任意で注入 | バンドルされる |
 | `server/store.mjs` | fs 操作、検証、パス封じ込め、マニフェスト、実行 HTML 生成 | 含まれない |
 | `server/local-plugin.mjs` | dev 専用 HTTP ミドルウェア（`/api`、`/data/sketches.json`、`/sketches`、`/libs`） | 含まれない |
-| `src/app/` | 公開共通 UI（`gallery.ts` / `gallery-boids.ts` の Boids 円形シーン・サイズパラメータ・パラメータパネル・`icons.ts`、ビューア、RO コード表示、ルーター） | 含まれる |
+| `src/app/` | 公開共通 UI（`gallery.ts` / `gallery-boids.ts` の Boids 円形シーン・サイズパラメータ・パラメータパネル・`icons.ts`、ビューア、読み取り専用コード表示、ルーター） | 含まれる |
 | `src/local/` | エディタ（`studio.ts`）、API クライアント（`api.ts`）、ローカルルーター（`boot.ts`）、クイックピック（`quick-pick.ts`）、ショートカット定義（`shortcuts.ts`）、フレーム撮影（`thumbnail.ts`） | **含まれない** |
 | `src/styles/base.css` | 共通カラー変数・公開共通レイアウト | 含まれる |
 | `src/styles/studio.css` | エディタ・ドロワー内ローカル UI | 含まれない |

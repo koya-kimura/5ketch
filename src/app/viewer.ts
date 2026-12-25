@@ -109,13 +109,7 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
     codePanel = el(
       'aside',
       { class: 'code-panel', 'aria-label': 'Source code (read-only)' },
-      el(
-        'div',
-        { class: 'code-panel-header' },
-        codeTabs,
-        el('span', { class: 'ro-tag', title: 'Read-only' }, 'RO'),
-        closeBtn,
-      ),
+      el('div', { class: 'code-panel-header' }, codeTabs, closeBtn),
       codeBody,
     );
     viewEl.append(codePanel);

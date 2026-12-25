@@ -620,17 +620,6 @@ a:focus-visible,
   font-weight: 700;
 }
 
-.ro-tag {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  padding: 0 10px;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-
 .code-panel-close {
   width: 32px;
   flex-shrink: 0;
