@@ -648,7 +648,7 @@
   align-items: center;
   flex-shrink: 0;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 8px;
   overflow-x: auto;
   overflow-y: hidden;
   white-space: nowrap;
@@ -661,7 +661,7 @@
 
 .asset-crumb {
   flex-shrink: 0;
-  padding: 0;
+  padding: 2px 4px;
   color: var(--muted);
   font-size: 10px;
   font-weight: 600;
@@ -678,9 +678,16 @@
   cursor: default;
 }
 
+.asset-crumb.is-drop-target,
+.asset-crumb.is-drop-target.is-current {
+  background: var(--signal);
+  color: var(--signal-text);
+  cursor: pointer;
+}
+
 .asset-crumb-sep {
   flex-shrink: 0;
-  margin: 0 5px;
+  margin: 0 2px;
   color: var(--muted);
   font-size: 10px;
 }
@@ -773,6 +780,30 @@
 
 .asset-folder-open .asset-name {
   padding: 0;
+}
+
+.asset-name[draggable='true'],
+.asset-folder-open[draggable='true'] {
+  cursor: grab;
+}
+
+.asset-name[draggable='true']:active,
+.asset-folder-open[draggable='true']:active {
+  cursor: grabbing;
+}
+
+.asset-name.is-dragging,
+.asset-folder-open.is-dragging {
+  opacity: 0.35;
+}
+
+.asset-folder-open.is-drop-target {
+  background: var(--signal);
+  color: var(--signal-text);
+}
+
+.asset-folder-open.is-drop-target .ico {
+  color: var(--signal-text);
 }
 
 .asset-rename-input {

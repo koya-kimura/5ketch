@@ -304,6 +304,8 @@ export async function createStudio(sketchId: string): Promise<View> {
   let renamingName: string | null = null;
   let renamingAsset: string | null = null;
   let renamingFolder: string | null = null;
+  let draggingAssetPath: string | null = null;
+  let draggingAssetKind: 'file' | 'folder' | null = null;
   let statusSaving = false;
   let saveChain: Promise<boolean> = Promise.resolve(true);
   let metaSaveChain: Promise<boolean> = Promise.resolve(true);
@@ -1445,6 +1447,97 @@ export async function createStudio(sketchId: string): Promise<View> {
     return el('div', { class: 'asset-row asset-row-editing' }, input);
   }
 
+  function clearAssetDragState(): void {
+    draggingAssetPath = null;
+    draggingAssetKind = null;
+    for (const node of drawer.body.querySelectorAll('.is-drop-target, .is-dragging')) {
+      node.classList.remove('is-drop-target', 'is-dragging');
+    }
+  }
+
+  function startAssetDrag(event: DragEvent, path: string, kind: 'file' | 'folder'): void {
+    if (renamingAsset !== null || renamingFolder !== null) {
+      event.preventDefault();
+      return;
+    }
+    draggingAssetPath = path;
+    draggingAssetKind = kind;
+    const source = event.currentTarget;
+    if (source instanceof HTMLElement) source.classList.add('is-dragging');
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      try {
+        event.dataTransfer.setData('application/x-5ketch-asset', `assets/${path}`);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  function endAssetDrag(): void {
+    clearAssetDragState();
+  }
+
+  /** Returns the destination path for dropping the dragged item into folderPath, or null when it is a no-op/unsafe. */
+  function assetDropTargetPath(folderPath: string): string | null {
+    if (!draggingAssetPath) return null;
+    const base = assetBaseName(draggingAssetPath);
+    const target = folderPath ? `${folderPath}/${base}` : base;
+    if (target === draggingAssetPath) return null;
+    if (folderPath === assetParent(draggingAssetPath)) return null;
+    if (
+      draggingAssetKind === 'folder' &&
+      (folderPath === draggingAssetPath || folderPath.startsWith(`${draggingAssetPath}/`))
+    ) {
+      return null;
+    }
+    return target;
+  }
+
+  function attachAssetDropTarget(target: HTMLElement, folderPath: string, highlight: HTMLElement): void {
+    target.addEventListener('dragover', (event) => {
+      if (!draggingAssetPath) return;
+      if (!assetDropTargetPath(folderPath)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      highlight.classList.add('is-drop-target');
+    });
+    target.addEventListener('dragleave', (event) => {
+      if (!draggingAssetPath) return;
+      const next = event.relatedTarget;
+      if (next instanceof Node && target.contains(next)) return;
+      highlight.classList.remove('is-drop-target');
+    });
+    target.addEventListener('drop', (event) => {
+      if (!draggingAssetPath) return;
+      const source = draggingAssetPath;
+      const targetPath = assetDropTargetPath(folderPath);
+      event.preventDefault();
+      event.stopPropagation();
+      clearAssetDragState();
+      if (targetPath) void moveAssetInto(source, targetPath);
+    });
+  }
+
+  async function moveAssetInto(source: string, target: string): Promise<void> {
+    if (!(await saveAll())) return;
+    try {
+      const res = await api.renameAsset(source, target);
+      const currentChanged = applyAssetReferenceUpdates(res.referencesUpdated);
+      if (assetFolder === source || assetFolder.startsWith(`${source}/`)) {
+        assetFolder = res.to + assetFolder.slice(source.length);
+      }
+      await reloadAssetLibrary();
+      if (currentChanged) reloadPreview();
+      const refs = res.referenceCount > 0 ? ` · ${res.referenceCount} REF${res.referenceCount === 1 ? '' : 'S'}` : '';
+      showToast(`MOVED: ${res.to}${refs}`);
+    } catch (error) {
+      showToast(errorText(error, 'MOVE_ERR'));
+      refreshAssetsUi();
+    }
+  }
+
   function buildAssetsPanel(): HTMLElement {
     const panel = el('div', { class: 'drawer-panel' });
     if (renamingAsset !== null && !assets.some((asset) => asset.path === renamingAsset)) renamingAsset = null;
@@ -1457,36 +1550,36 @@ export async function createStudio(sketchId: string): Promise<View> {
 
     // Folder breadcrumb: ASSETS / images / ui
     const crumbs = el('nav', { class: 'asset-crumbs', 'aria-label': 'Asset folders' });
-    crumbs.append(
-      el(
-        'button',
-        {
-          class: `asset-crumb${assetFolder === '' ? ' is-current' : ''}`,
-          type: 'button',
-          title: 'assets/',
-          onclick: () => setAssetFolder(''),
-        },
-        'ASSETS',
-      ),
+    const rootCrumb = el(
+      'button',
+      {
+        class: `asset-crumb${assetFolder === '' ? ' is-current' : ''}`,
+        type: 'button',
+        title: 'assets/',
+        onclick: () => setAssetFolder(''),
+      },
+      'ASSETS',
     );
+    attachAssetDropTarget(rootCrumb, '', rootCrumb);
+    crumbs.append(rootCrumb);
     if (assetFolder !== '') {
       let acc = '';
       for (const part of assetFolder.split('/')) {
         acc = acc ? `${acc}/${part}` : part;
         const targetPath = acc;
         crumbs.append(el('span', { class: 'asset-crumb-sep', 'aria-hidden': 'true' }, '/'));
-        crumbs.append(
-          el(
-            'button',
-            {
-              class: `asset-crumb${targetPath === assetFolder ? ' is-current' : ''}`,
-              type: 'button',
-              title: `assets/${targetPath}/`,
-              onclick: () => setAssetFolder(targetPath),
-            },
-            part,
-          ),
+        const crumb = el(
+          'button',
+          {
+            class: `asset-crumb${targetPath === assetFolder ? ' is-current' : ''}`,
+            type: 'button',
+            title: `assets/${targetPath}/`,
+            onclick: () => setAssetFolder(targetPath),
+          },
+          part,
         );
+        attachAssetDropTarget(crumb, targetPath, crumb);
+        crumbs.append(crumb);
       }
     }
     panel.append(crumbs);
@@ -1512,11 +1605,13 @@ export async function createStudio(sketchId: string): Promise<View> {
       fileInput,
     );
     dropzone.addEventListener('dragover', (event) => {
+      if (draggingAssetPath) return; // internal asset drag: folders/breadcrumbs are drop targets
       event.preventDefault();
       dropzone.classList.add('dragover');
     });
     dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
     dropzone.addEventListener('drop', (event) => {
+      if (draggingAssetPath) return;
       event.preventDefault();
       dropzone.classList.remove('dragover');
       const files = event.dataTransfer ? Array.from(event.dataTransfer.files) : [];
@@ -1546,46 +1641,50 @@ export async function createStudio(sketchId: string): Promise<View> {
         continue;
       }
       const folderName = assetBaseName(folderPath);
-      panel.append(
+      const folderOpen = el(
+        'button',
+        {
+          class: 'asset-folder-open',
+          type: 'button',
+          draggable: 'true',
+          title: `Open assets/${folderPath}/ — drag onto a folder or breadcrumb to move`,
+          'aria-label': `Open folder ${folderPath}`,
+          onclick: () => setAssetFolder(folderPath),
+        },
+        icon('files', 15),
+        el('span', { class: 'asset-name' }, folderName),
+      );
+      folderOpen.addEventListener('dragstart', (event) => startAssetDrag(event, folderPath, 'folder'));
+      folderOpen.addEventListener('dragend', endAssetDrag);
+      const folderRow = el(
+        'div',
+        { class: 'asset-row asset-folder-row' },
+        folderOpen,
         el(
-          'div',
-          { class: 'asset-row asset-folder-row' },
-          el(
-            'button',
-            {
-              class: 'asset-folder-open',
-              type: 'button',
-              title: `Open assets/${folderPath}/`,
-              'aria-label': `Open folder ${folderPath}`,
-              onclick: () => setAssetFolder(folderPath),
-            },
-            icon('files', 15),
-            el('span', { class: 'asset-name' }, folderName),
-          ),
-          el(
-            'button',
-            {
-              class: 'asset-rename',
-              type: 'button',
-              title: `Rename or move folder ${folderPath}`,
-              'aria-label': `Rename or move folder ${folderPath}`,
-              onclick: () => startFolderRename(folderPath),
-            },
-            icon('edit', 15),
-          ),
-          el(
-            'button',
-            {
-              class: 'asset-del',
-              type: 'button',
-              title: `Delete folder ${folderPath}`,
-              'aria-label': `Delete folder ${folderPath}`,
-              onclick: () => void handleDeleteFolder(folderPath),
-            },
-            icon('close', 15),
-          ),
+          'button',
+          {
+            class: 'asset-rename',
+            type: 'button',
+            title: `Rename or move folder ${folderPath}`,
+            'aria-label': `Rename or move folder ${folderPath}`,
+            onclick: () => startFolderRename(folderPath),
+          },
+          icon('edit', 15),
+        ),
+        el(
+          'button',
+          {
+            class: 'asset-del',
+            type: 'button',
+            title: `Delete folder ${folderPath}`,
+            'aria-label': `Delete folder ${folderPath}`,
+            onclick: () => void handleDeleteFolder(folderPath),
+          },
+          icon('close', 15),
         ),
       );
+      attachAssetDropTarget(folderRow, folderPath, folderOpen);
+      panel.append(folderRow);
     }
 
     for (const asset of childAssets) {
@@ -1596,10 +1695,16 @@ export async function createStudio(sketchId: string): Promise<View> {
       const assetRef = `assets/${asset.path}`;
       const nameEl = el(
         'span',
-        { class: 'asset-name', title: `${assetRef} — double-click to rename` },
+        {
+          class: 'asset-name',
+          draggable: 'true',
+          title: `${assetRef} — drag to a folder, double-click to rename`,
+        },
         asset.name,
       );
       nameEl.addEventListener('dblclick', () => startAssetRename(asset.path));
+      nameEl.addEventListener('dragstart', (event) => startAssetDrag(event, asset.path, 'file'));
+      nameEl.addEventListener('dragend', endAssetDrag);
       panel.append(
         el(
           'div',
