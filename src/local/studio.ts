@@ -71,6 +71,34 @@ import { captureAndSaveThumbnail } from './thumbnail';
 type Mode = 'code' | 'split' | 'full';
 
 const MODE_KEY = '5ketch.mode';
+const EDITOR_RATIO_KEY = '5ketch.editorRatio';
+const CONSOLE_RATIO_KEY = '5ketch.consoleRatio';
+const DEFAULT_EDITOR_RATIO = 0.5;
+const MIN_EDITOR_RATIO = 0.2;
+const MAX_EDITOR_RATIO = 0.8;
+const DEFAULT_CONSOLE_RATIO = 0.2;
+const MIN_CONSOLE_RATIO = 0.08;
+const MAX_CONSOLE_RATIO = 0.6;
+
+function loadStoredRatio(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    const value = Number(raw);
+    if (Number.isFinite(value)) return Math.min(max, Math.max(min, value));
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+function storeRatio(key: string, value: number): void {
+  try {
+    localStorage.setItem(key, value.toFixed(4));
+  } catch {
+    // ignore
+  }
+}
 
 /** Cmd/Ctrl+F opens the search panel when closed, closes it when already open. */
 function toggleSearchPanel(target: EditorView): boolean {
@@ -429,7 +457,18 @@ export async function createStudio(sketchId: string): Promise<View> {
     ),
     consoleList,
   );
-  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost, consolePanel);
+  const consoleResizer = el('div', {
+    class: 'console-resizer',
+    role: 'separator',
+    'aria-orientation': 'horizontal',
+    'aria-label': 'Resize console',
+    'aria-valuemin': '8',
+    'aria-valuemax': '60',
+    'aria-valuenow': '20',
+    tabindex: '0',
+    title: 'Drag to resize console (double-click to reset)',
+  });
+  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost, consoleResizer, consolePanel);
 
   const previewFrame = createSketchFrame(`${meta.title} preview`);
   previewFrame.classList.add('preview-frame');
@@ -482,12 +521,150 @@ export async function createStudio(sketchId: string): Promise<View> {
     else appendConsole(level, data.text);
   };
   window.addEventListener('message', onFrameMessage);
+  const paneResizer = el('div', {
+    class: 'pane-resizer',
+    role: 'separator',
+    'aria-orientation': 'vertical',
+    'aria-label': 'Resize editor and preview',
+    'aria-valuemin': '20',
+    'aria-valuemax': '80',
+    'aria-valuenow': '50',
+    tabindex: '0',
+    title: 'Drag to resize editor and preview (double-click to reset)',
+  });
   const studioEl = el(
     'section',
     { class: `studio-view mode-${mode}`, 'aria-label': 'Studio' },
     editorPane,
+    paneResizer,
     previewPane,
   );
+
+  let editorRatio = loadStoredRatio(EDITOR_RATIO_KEY, DEFAULT_EDITOR_RATIO, MIN_EDITOR_RATIO, MAX_EDITOR_RATIO);
+  let consoleRatio = loadStoredRatio(CONSOLE_RATIO_KEY, DEFAULT_CONSOLE_RATIO, MIN_CONSOLE_RATIO, MAX_CONSOLE_RATIO);
+  let activeResizeCleanup: (() => void) | null = null;
+
+  function applyLayoutRatios(): void {
+    studioEl.style.setProperty('--editor-ratio', String(editorRatio));
+    editorPane.style.setProperty('--console-ratio', String(consoleRatio));
+    paneResizer.setAttribute('aria-valuenow', String(Math.round(editorRatio * 100)));
+    consoleResizer.setAttribute('aria-valuenow', String(Math.round(consoleRatio * 100)));
+    const column = getComputedStyle(studioEl).flexDirection === 'column';
+    paneResizer.setAttribute('aria-orientation', column ? 'horizontal' : 'vertical');
+  }
+
+  function beginResizeDrag(
+    event: PointerEvent,
+    target: HTMLElement,
+    bodyClass: string,
+    onMove: (moveEvent: PointerEvent) => void,
+    onEnd?: () => void,
+  ): void {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    activeResizeCleanup?.();
+    target.classList.add('is-dragging');
+    document.body.classList.add(bodyClass);
+    const cleanup = (): void => {
+      target.classList.remove('is-dragging');
+      document.body.classList.remove(bodyClass);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      activeResizeCleanup = null;
+    };
+    const move = (moveEvent: PointerEvent): void => {
+      onMove(moveEvent);
+    };
+    const end = (): void => {
+      cleanup();
+      onEnd?.();
+    };
+    activeResizeCleanup = cleanup;
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  // Code <-> console boundary (drag vertically).
+  consoleResizer.addEventListener('pointerdown', (event) => {
+    const paneRect = editorPane.getBoundingClientRect();
+    const minHeight = 88;
+    const maxHeight = Math.max(minHeight, paneRect.height - 120);
+    beginResizeDrag(
+      event,
+      consoleResizer,
+      'is-resizing-console',
+      (moveEvent) => {
+        const height = Math.min(maxHeight, Math.max(minHeight, paneRect.bottom - moveEvent.clientY));
+        consoleRatio = Math.min(
+          MAX_CONSOLE_RATIO,
+          Math.max(MIN_CONSOLE_RATIO, height / Math.max(1, window.innerHeight)),
+        );
+        applyLayoutRatios();
+      },
+      () => storeRatio(CONSOLE_RATIO_KEY, consoleRatio),
+    );
+  });
+  consoleResizer.addEventListener('dblclick', () => {
+    consoleRatio = DEFAULT_CONSOLE_RATIO;
+    applyLayoutRatios();
+    storeRatio(CONSOLE_RATIO_KEY, consoleRatio);
+  });
+  consoleResizer.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const delta = event.key === 'ArrowUp' ? 0.02 : -0.02;
+    consoleRatio = Math.min(MAX_CONSOLE_RATIO, Math.max(MIN_CONSOLE_RATIO, consoleRatio + delta));
+    applyLayoutRatios();
+    storeRatio(CONSOLE_RATIO_KEY, consoleRatio);
+  });
+
+  // Editor <-> preview boundary (drag horizontally, or vertically in narrow stacked layout).
+  paneResizer.addEventListener('pointerdown', (event) => {
+    const studioRect = studioEl.getBoundingClientRect();
+    const column = getComputedStyle(studioEl).flexDirection === 'column';
+    beginResizeDrag(
+      event,
+      paneResizer,
+      column ? 'is-resizing-column' : 'is-resizing-pane',
+      (moveEvent) => {
+        const raw = column
+          ? (moveEvent.clientY - studioRect.top) / Math.max(1, studioRect.height)
+          : (moveEvent.clientX - studioRect.left) / Math.max(1, studioRect.width);
+        editorRatio = Math.min(MAX_EDITOR_RATIO, Math.max(MIN_EDITOR_RATIO, raw));
+        applyLayoutRatios();
+      },
+      () => storeRatio(EDITOR_RATIO_KEY, editorRatio),
+    );
+  });
+  paneResizer.addEventListener('dblclick', () => {
+    editorRatio = DEFAULT_EDITOR_RATIO;
+    applyLayoutRatios();
+    storeRatio(EDITOR_RATIO_KEY, editorRatio);
+  });
+  paneResizer.addEventListener('keydown', (event) => {
+    const column = getComputedStyle(studioEl).flexDirection === 'column';
+    const dec = column ? 'ArrowUp' : 'ArrowLeft';
+    const inc = column ? 'ArrowDown' : 'ArrowRight';
+    if (event.key !== dec && event.key !== inc) return;
+    event.preventDefault();
+    event.stopPropagation();
+    editorRatio = Math.min(
+      MAX_EDITOR_RATIO,
+      Math.max(MIN_EDITOR_RATIO, editorRatio + (event.key === inc ? 0.02 : -0.02)),
+    );
+    applyLayoutRatios();
+    storeRatio(EDITOR_RATIO_KEY, editorRatio);
+  });
+
+  function onStudioResize(): void {
+    applyLayoutRatios();
+  }
+  window.addEventListener('resize', onStudioResize);
+  applyLayoutRatios();
 
   const header = el(
     'header',
@@ -2335,6 +2512,8 @@ export async function createStudio(sketchId: string): Promise<View> {
       return true;
     },
     destroy(): void {
+      activeResizeCleanup?.();
+      window.removeEventListener('resize', onStudioResize);
       closeAssetMenu();
       quickPick.close();
       window.removeEventListener('keydown', onGlobalKeyDown);

@@ -17,6 +17,7 @@
 }
 
 .studio-view {
+  --editor-ratio: 0.5;
   flex: 1;
   display: flex;
   min-width: 0;
@@ -25,10 +26,12 @@
 }
 
 .editor-pane {
+  --console-ratio: 0.2;
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 50%;
+  flex: 0 0 auto;
+  width: calc(var(--editor-ratio, 0.5) * 100%);
   min-width: 0;
   height: 100%;
   background: var(--bg);
@@ -55,6 +58,7 @@
 }
 
 .studio-view.mode-code .editor-pane {
+  flex: 1 1 auto;
   width: 100%;
   border-right: none;
 }
@@ -63,12 +67,95 @@
   display: none;
 }
 
+.studio-view.mode-code .pane-resizer,
+.studio-view.mode-full .pane-resizer {
+  display: none;
+}
+
 .studio-view.mode-full .editor-pane {
   display: none;
 }
 
 .studio-view.mode-full .preview-pane {
+  flex: 1 1 auto;
   width: 100%;
+}
+
+/* Draggable boundaries */
+.pane-resizer {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 1px;
+  width: 1px;
+  background: var(--border);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.pane-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  right: -5px;
+  cursor: col-resize;
+}
+
+.pane-resizer:hover,
+.pane-resizer:focus-visible,
+.pane-resizer.is-dragging {
+  background: var(--signal);
+}
+
+.console-resizer {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 1px;
+  height: 1px;
+  background: var(--border);
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.console-resizer::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -5px;
+  bottom: -5px;
+  cursor: row-resize;
+}
+
+.console-resizer:hover,
+.console-resizer:focus-visible,
+.console-resizer.is-dragging {
+  background: var(--signal);
+}
+
+body.is-resizing-pane,
+body.is-resizing-pane * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.is-resizing-column,
+body.is-resizing-column * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
+
+body.is-resizing-console,
+body.is-resizing-console * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
+
+body.is-resizing-pane iframe,
+body.is-resizing-column iframe,
+body.is-resizing-console iframe {
+  pointer-events: none !important;
 }
 
 @media (max-width: 860px) {
@@ -78,17 +165,40 @@
 
   .editor-pane {
     width: 100%;
-    height: 50%;
+    height: calc(var(--editor-ratio, 0.5) * 100%);
+    flex: 0 0 auto;
     border: none;
   }
 
   .preview-pane {
-    height: 50%;
+    width: 100%;
+    height: auto;
+    flex: 1;
   }
 
   .studio-view.mode-code .editor-pane,
   .studio-view.mode-full .preview-pane {
     height: 100%;
+    flex: 1 1 auto;
+  }
+
+  .studio-view.mode-code .editor-pane {
+    width: 100%;
+  }
+
+  .pane-resizer {
+    width: 100%;
+    height: 1px;
+    flex-basis: 1px;
+    cursor: row-resize;
+  }
+
+  .pane-resizer::after {
+    top: -5px;
+    bottom: -5px;
+    left: 0;
+    right: 0;
+    cursor: row-resize;
   }
 }
 
@@ -229,9 +339,9 @@
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  height: 20vh;
+  height: calc(var(--console-ratio, 0.2) * 100vh);
   min-height: 88px;
-  border-top: 1px solid var(--border);
+  max-height: calc(100% - 120px);
   background: var(--bg);
 }
 
