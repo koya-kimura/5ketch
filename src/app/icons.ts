@@ -16,12 +16,7 @@ const ICONS = {
   meta: [
     ['path', { d: 'M6 3h9l3 3v15H6zM9 10h6M9 14h6M9 18h4' }],
   ],
-  play: [['polygon', { points: '7,4 21,12 7,20', fill: 'currentColor', stroke: 'none' }]],
   code: [['path', { d: 'M8 6 3 12l5 6M16 6l5 6-5 6' }]],
-  split: [
-    ['rect', { x: 3, y: 4, width: 18, height: 16 }],
-    ['line', { x1: 12, y1: 4, x2: 12, y2: 20 }],
-  ],
   plus: [['path', { d: 'M12 5v14M5 12h14' }]],
   back: [['path', { d: 'M19 12H5m0 0 6-6m-6 6 6 6' }]],
   copy: [
@@ -31,17 +26,11 @@ const ICONS = {
   trash: [
     ['path', { d: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6' }],
   ],
-  reset: [
-    ['path', { d: 'M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5' }],
-  ],
   edit: [
     ['path', { d: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z' }],
   ],
   upload: [
     ['path', { d: 'M12 16V4m0 0L7 9m5-5 5 5M4 20h16' }],
-  ],
-  external: [
-    ['path', { d: 'M14 4h6v6M20 4l-9 9M10 6H4v14h14v-6' }],
   ],
   search: [
     ['circle', { cx: 11, cy: 11, r: 7 }],
@@ -77,10 +66,4 @@ export function icon(name: IconName, size = 16, className = 'ico'): SVGSVGElemen
     svg.append(node);
   }
   return svg;
-}
-
-/** Append an icon with visible text to a button/link. */
-export function iconButtonContent(target: HTMLElement, name: IconName, label?: string, size = 16): void {
-  target.append(icon(name, size));
-  if (label) target.append(document.createTextNode(label));
 }

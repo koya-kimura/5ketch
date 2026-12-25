@@ -1,5 +1,4 @@
-import { getLicense } from '../../shared/licenses.mjs';
-import type { LibraryEntry, View } from './types';
+import type { View } from './types';
 
 export type Child = Node | string | number | null | undefined | false;
 export type AttrValue = string | number | boolean | EventListener | null | undefined;
@@ -46,10 +45,6 @@ export function previewUrl(previewPath: string, cacheBust = false): string {
   return url.href;
 }
 
-export function pad2(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
 /** Thumbnail / runtime iframes are sandboxed into an opaque origin (no allow-same-origin). */
 export const IFRAME_SANDBOX = 'allow-scripts allow-downloads allow-pointer-lock';
 
@@ -60,14 +55,6 @@ export function createSketchFrame(title: string): HTMLIFrameElement {
   frame.setAttribute('title', title);
   frame.className = 'preview-frame';
   return frame;
-}
-
-export function licenseInfo(id: string) {
-  return getLicense(id) || { id: 'ARR', short: 'ARR', name: 'All Rights Reserved', url: null as string | null };
-}
-
-export function libDisplayName(entry: LibraryEntry): string {
-  return entry.name || entry.id;
 }
 
 let toastEl: HTMLElement | null = null;

@@ -13,12 +13,10 @@ import {
 } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import {
-  closeSearchPanel,
   findNext,
   findPrevious,
   gotoLine,
   highlightSelectionMatches,
-  openSearchPanel,
   search,
   searchKeymap,
   searchPanelOpen,
@@ -26,7 +24,6 @@ import {
   selectSelectionMatches,
 } from '@codemirror/search';
 import {
-  HighlightStyle,
   bracketMatching,
   foldGutter,
   foldKeymap,
@@ -43,7 +40,6 @@ import {
   keymap,
   lineNumbers,
 } from '@codemirror/view';
-import { tags as t } from '@lezer/highlight';
 import { LICENSES } from '../../shared/licenses.mjs';
 import {
   assetBaseName,
@@ -55,15 +51,12 @@ import {
 import { Drawer } from '../app/drawer';
 import { icon, type IconName } from '../app/icons';
 import type { AssetInfo, AssetUsage, LibraryEntry, LocalPanel, SketchMeta, View } from '../app/types';
-import {
-  copyToClipboard,
-  createSketchFrame,
-  el,
-  previewUrl,
-  showToast,
-} from '../app/util';
+import { copyToClipboard, createSketchFrame, el, previewUrl, showToast } from '../app/util';
 import '../styles/studio.css';
 import { api, errorText } from './api';
+import { createConsolePanel } from './console-panel';
+import { editorTheme, jsHighlight, toggleSearchPanel } from './editor-config';
+import { mountLayoutResizers } from './layout-resize';
 import { QuickPick, type QuickPickItem } from './quick-pick';
 import { SHORTCUT_GROUPS, keyLabel, shortcutText } from './shortcuts';
 import { captureAndSaveThumbnail } from './thumbnail';
@@ -71,169 +64,6 @@ import { captureAndSaveThumbnail } from './thumbnail';
 type Mode = 'code' | 'split' | 'full';
 
 const MODE_KEY = '5ketch.mode';
-const EDITOR_RATIO_KEY = '5ketch.editorRatio';
-const CONSOLE_RATIO_KEY = '5ketch.consoleRatio';
-const DEFAULT_EDITOR_RATIO = 0.5;
-const MIN_EDITOR_RATIO = 0.2;
-const MAX_EDITOR_RATIO = 0.8;
-const DEFAULT_CONSOLE_RATIO = 0.2;
-const MIN_CONSOLE_RATIO = 0.08;
-const MAX_CONSOLE_RATIO = 0.6;
-
-function loadStoredRatio(key: string, fallback: number, min: number, max: number): number {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw === null) return fallback;
-    const value = Number(raw);
-    if (Number.isFinite(value)) return Math.min(max, Math.max(min, value));
-  } catch {
-    // ignore
-  }
-  return fallback;
-}
-
-function storeRatio(key: string, value: number): void {
-  try {
-    localStorage.setItem(key, value.toFixed(4));
-  } catch {
-    // ignore
-  }
-}
-
-/** Cmd/Ctrl+F opens the search panel when closed, closes it when already open. */
-function toggleSearchPanel(target: EditorView): boolean {
-  if (searchPanelOpen(target.state)) return closeSearchPanel(target);
-  return openSearchPanel(target);
-}
-
-const editorTheme = EditorView.theme(
-  {
-    '&': {
-      height: '100%',
-      color: 'var(--text)',
-      backgroundColor: 'transparent',
-      fontSize: '13.2px',
-    },
-    '.cm-scroller': {
-      fontFamily: 'inherit',
-      lineHeight: '1.6',
-      overflow: 'auto',
-    },
-    '.cm-content': {
-      padding: '12px 0',
-      caretColor: 'var(--text)',
-    },
-    '.cm-line': {
-      padding: '0 12px',
-    },
-    '.cm-gutters': {
-      backgroundColor: 'transparent',
-      color: 'var(--muted)',
-      border: 'none',
-    },
-    '.cm-lineNumbers .cm-gutterElement': {
-      padding: '0 8px 0 12px',
-      minWidth: '44px',
-    },
-    '.cm-foldGutter .cm-gutterElement': {
-      padding: '0 4px',
-      color: 'var(--muted)',
-      cursor: 'pointer',
-    },
-    '.cm-activeLine': {
-      backgroundColor: 'color-mix(in srgb, var(--text) 5%, transparent)',
-    },
-    '.cm-activeLineGutter': {
-      backgroundColor: 'color-mix(in srgb, var(--text) 8%, transparent)',
-      color: 'var(--text)',
-    },
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-      backgroundColor: 'color-mix(in srgb, var(--text) 18%, transparent)',
-    },
-    '.cm-cursor, .cm-dropCursor': {
-      borderLeftColor: 'var(--text)',
-    },
-    '.cm-matchingBracket': {
-      backgroundColor: 'color-mix(in srgb, var(--text) 10%, transparent)',
-    },
-    '.cm-foldPlaceholder': {
-      backgroundColor: 'var(--surface)',
-      border: 'none',
-      color: 'var(--muted)',
-      padding: '0 6px',
-    },
-    '.cm-panel.cm-search': {
-      padding: '6px 8px',
-      backgroundColor: 'var(--bg)',
-      color: 'var(--text)',
-      fontFamily: 'inherit',
-      fontSize: '11px',
-    },
-    '.cm-panel.cm-search input, .cm-panel.cm-search button': {
-      fontFamily: 'inherit',
-    },
-    '.cm-textfield': {
-      padding: '3px 6px',
-      border: 'none',
-      borderRadius: '0',
-      backgroundColor: 'var(--surface)',
-      color: 'var(--text)',
-      fontSize: '11px',
-    },
-    '.cm-button': {
-      padding: '2px 8px',
-      border: '1px solid var(--border)',
-      borderRadius: '0',
-      backgroundImage: 'none',
-      backgroundColor: 'var(--bg)',
-      color: 'var(--text)',
-      fontSize: '10px',
-      cursor: 'pointer',
-    },
-    '.cm-button:hover': {
-      backgroundColor: 'var(--surface)',
-    },
-    '.cm-panel.cm-search label': {
-      color: 'var(--muted)',
-      fontSize: '10px',
-    },
-    '.cm-searchMatch': {
-      backgroundColor: 'color-mix(in srgb, var(--signal) 45%, transparent)',
-      outline: '1px solid var(--border)',
-    },
-    '.cm-searchMatch.cmSearchMatch-selected': {
-      backgroundColor: 'var(--signal)',
-    },
-  },
-  { dark: false },
-);
-
-const jsHighlight = HighlightStyle.define([
-  {
-    tag: [
-      t.keyword,
-      t.controlKeyword,
-      t.operatorKeyword,
-      t.definitionKeyword,
-      t.moduleKeyword,
-      t.self,
-      t.null,
-      t.bool,
-    ],
-    color: 'var(--syn-kw)',
-  },
-  { tag: [t.string, t.special(t.string), t.regexp, t.character], color: 'var(--syn-str)' },
-  { tag: [t.number, t.integer, t.float], color: 'var(--syn-num)' },
-  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: 'var(--syn-com)', fontStyle: 'italic' },
-  {
-    tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))],
-    color: 'var(--syn-fn)',
-  },
-  { tag: [t.className, t.typeName, t.namespace], color: 'var(--syn-fn)' },
-  { tag: [t.operator, t.punctuation, t.bracket, t.separator], color: 'var(--muted)' },
-  { tag: [t.meta, t.processingInstruction], color: 'var(--muted)' },
-  { tag: [t.definition(t.variableName), t.variableName, t.propertyName, t.attributeName], color: 'var(--text)' },
-]);
 
 function cloneMeta(meta: SketchMeta): SketchMeta {
   return {
@@ -382,7 +212,6 @@ export async function createStudio(sketchId: string): Promise<View> {
   const titleMeasure = el('span', { class: 'title-measure', 'aria-hidden': 'true' });
   const titleBox = el('div', { class: 'title-field' }, titleInput, titleDirtyMark, titleMeasure);
 
-
   const panelNames: LocalPanel[] = ['meta', 'lib', 'files', 'set'];
   const panelTitles: Record<LocalPanel, string> = {
     meta: 'META',
@@ -432,34 +261,7 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   const tabbar = el('div', { class: 'tabbar', role: 'tablist', 'aria-label': 'Files' });
   const editorHost = el('div', { class: 'editor-host' });
-  const consoleList = el('div', {
-    class: 'console-list',
-    role: 'log',
-    'aria-live': 'polite',
-    'aria-label': 'Console output',
-  });
-  consoleList.append(el('div', { class: 'console-empty' }, 'NO OUTPUT'));
-  const consolePanel = el(
-    'section',
-    { class: 'editor-console', 'aria-label': 'Console' },
-    el(
-      'div',
-      { class: 'console-header' },
-      el('span', { class: 'console-title' }, 'CONSOLE'),
-      el(
-        'button',
-        {
-          class: 'console-clear',
-          type: 'button',
-          title: 'Clear console',
-          'aria-label': 'Clear console',
-          onclick: () => clearConsole(),
-        },
-        'CLEAR',
-      ),
-    ),
-    consoleList,
-  );
+  const consolePanel = createConsolePanel();
   const consoleResizer = el('div', {
     class: 'console-resizer',
     role: 'separator',
@@ -471,7 +273,7 @@ export async function createStudio(sketchId: string): Promise<View> {
     tabindex: '0',
     title: 'Drag to resize console (double-click to reset)',
   });
-  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost, consoleResizer, consolePanel);
+  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost, consoleResizer, consolePanel.el);
 
   const previewFrame = createSketchFrame(`${meta.title} preview`);
   previewFrame.classList.add('preview-frame');
@@ -492,36 +294,15 @@ export async function createStudio(sketchId: string): Promise<View> {
       thumbnailBusy = false;
     }
   }
-  function clearConsole(): void {
-    consoleList.replaceChildren(el('div', { class: 'console-empty' }, 'NO OUTPUT'));
-  }
-
-  function appendConsole(level: string, rawText: string): void {
-    const text = rawText.length > 8000 ? `${rawText.slice(0, 8000)}...` : rawText;
-    consoleList.querySelector('.console-empty')?.remove();
-    const nearBottom = consoleList.scrollHeight - consoleList.scrollTop - consoleList.clientHeight < 40;
-    consoleList.append(
-      el('div', { class: `console-row console-row-${level}` }, el('span', { class: 'console-text' }, text)),
-    );
-    while (consoleList.childElementCount > 300) consoleList.firstElementChild?.remove();
-    if (nearBottom) consoleList.scrollTop = consoleList.scrollHeight;
-  }
-
   const onFrameMessage = (event: MessageEvent): void => {
     if (event.source !== previewFrame.contentWindow) return;
-    const data = event.data as { type?: unknown; level?: unknown; text?: unknown } | null;
-    if (!data) return;
+    const data = event.data as { type?: unknown } | null;
+    if (!data || typeof data !== 'object') return;
     if (data.type === '5ketch:capture-shortcut') {
       void captureThumbnail();
       return;
     }
-    if (data.type !== '5ketch:console' || typeof data.text !== 'string') return;
-    const level =
-      typeof data.level === 'string' && ['log', 'info', 'warn', 'error', 'debug', 'clear'].includes(data.level)
-        ? data.level
-        : 'log';
-    if (level === 'clear') clearConsole();
-    else appendConsole(level, data.text);
+    consolePanel.receive(data);
   };
   window.addEventListener('message', onFrameMessage);
   const paneResizer = el('div', {
@@ -543,131 +324,7 @@ export async function createStudio(sketchId: string): Promise<View> {
     previewPane,
   );
 
-  let editorRatio = loadStoredRatio(EDITOR_RATIO_KEY, DEFAULT_EDITOR_RATIO, MIN_EDITOR_RATIO, MAX_EDITOR_RATIO);
-  let consoleRatio = loadStoredRatio(CONSOLE_RATIO_KEY, DEFAULT_CONSOLE_RATIO, MIN_CONSOLE_RATIO, MAX_CONSOLE_RATIO);
-  let activeResizeCleanup: (() => void) | null = null;
-
-  function applyLayoutRatios(): void {
-    studioEl.style.setProperty('--editor-ratio', String(editorRatio));
-    editorPane.style.setProperty('--console-ratio', String(consoleRatio));
-    paneResizer.setAttribute('aria-valuenow', String(Math.round(editorRatio * 100)));
-    consoleResizer.setAttribute('aria-valuenow', String(Math.round(consoleRatio * 100)));
-    const column = getComputedStyle(studioEl).flexDirection === 'column';
-    paneResizer.setAttribute('aria-orientation', column ? 'horizontal' : 'vertical');
-  }
-
-  function beginResizeDrag(
-    event: PointerEvent,
-    target: HTMLElement,
-    bodyClass: string,
-    onMove: (moveEvent: PointerEvent) => void,
-    onEnd?: () => void,
-  ): void {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    activeResizeCleanup?.();
-    target.classList.add('is-dragging');
-    document.body.classList.add(bodyClass);
-    const cleanup = (): void => {
-      target.classList.remove('is-dragging');
-      document.body.classList.remove(bodyClass);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
-      activeResizeCleanup = null;
-    };
-    const move = (moveEvent: PointerEvent): void => {
-      onMove(moveEvent);
-    };
-    const end = (): void => {
-      cleanup();
-      onEnd?.();
-    };
-    activeResizeCleanup = cleanup;
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
-  }
-
-  // Code <-> console boundary (drag vertically).
-  consoleResizer.addEventListener('pointerdown', (event) => {
-    const paneRect = editorPane.getBoundingClientRect();
-    const minHeight = 88;
-    const maxHeight = Math.max(minHeight, paneRect.height - 120);
-    beginResizeDrag(
-      event,
-      consoleResizer,
-      'is-resizing-console',
-      (moveEvent) => {
-        const height = Math.min(maxHeight, Math.max(minHeight, paneRect.bottom - moveEvent.clientY));
-        consoleRatio = Math.min(
-          MAX_CONSOLE_RATIO,
-          Math.max(MIN_CONSOLE_RATIO, height / Math.max(1, window.innerHeight)),
-        );
-        applyLayoutRatios();
-      },
-      () => storeRatio(CONSOLE_RATIO_KEY, consoleRatio),
-    );
-  });
-  consoleResizer.addEventListener('dblclick', () => {
-    consoleRatio = DEFAULT_CONSOLE_RATIO;
-    applyLayoutRatios();
-    storeRatio(CONSOLE_RATIO_KEY, consoleRatio);
-  });
-  consoleResizer.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-    event.preventDefault();
-    event.stopPropagation();
-    const delta = event.key === 'ArrowUp' ? 0.02 : -0.02;
-    consoleRatio = Math.min(MAX_CONSOLE_RATIO, Math.max(MIN_CONSOLE_RATIO, consoleRatio + delta));
-    applyLayoutRatios();
-    storeRatio(CONSOLE_RATIO_KEY, consoleRatio);
-  });
-
-  // Editor <-> preview boundary (drag horizontally, or vertically in narrow stacked layout).
-  paneResizer.addEventListener('pointerdown', (event) => {
-    const studioRect = studioEl.getBoundingClientRect();
-    const column = getComputedStyle(studioEl).flexDirection === 'column';
-    beginResizeDrag(
-      event,
-      paneResizer,
-      column ? 'is-resizing-column' : 'is-resizing-pane',
-      (moveEvent) => {
-        const raw = column
-          ? (moveEvent.clientY - studioRect.top) / Math.max(1, studioRect.height)
-          : (moveEvent.clientX - studioRect.left) / Math.max(1, studioRect.width);
-        editorRatio = Math.min(MAX_EDITOR_RATIO, Math.max(MIN_EDITOR_RATIO, raw));
-        applyLayoutRatios();
-      },
-      () => storeRatio(EDITOR_RATIO_KEY, editorRatio),
-    );
-  });
-  paneResizer.addEventListener('dblclick', () => {
-    editorRatio = DEFAULT_EDITOR_RATIO;
-    applyLayoutRatios();
-    storeRatio(EDITOR_RATIO_KEY, editorRatio);
-  });
-  paneResizer.addEventListener('keydown', (event) => {
-    const column = getComputedStyle(studioEl).flexDirection === 'column';
-    const dec = column ? 'ArrowUp' : 'ArrowLeft';
-    const inc = column ? 'ArrowDown' : 'ArrowRight';
-    if (event.key !== dec && event.key !== inc) return;
-    event.preventDefault();
-    event.stopPropagation();
-    editorRatio = Math.min(
-      MAX_EDITOR_RATIO,
-      Math.max(MIN_EDITOR_RATIO, editorRatio + (event.key === inc ? 0.02 : -0.02)),
-    );
-    applyLayoutRatios();
-    storeRatio(EDITOR_RATIO_KEY, editorRatio);
-  });
-
-  function onStudioResize(): void {
-    applyLayoutRatios();
-  }
-  window.addEventListener('resize', onStudioResize);
-  applyLayoutRatios();
+  const layoutResizers = mountLayoutResizers({ studioEl, editorPane, paneResizer, consoleResizer });
 
   const header = el(
     'header',
@@ -721,8 +378,24 @@ export async function createStudio(sketchId: string): Promise<View> {
     return previewUrl(`sketches/${id}/__preview.html`, true);
   }
 
+  function fileDirty(name: string): boolean {
+    return (buffers[name] ?? '') !== (saved[name] ?? '');
+  }
+
   function filesDirty(): boolean {
-    return meta.files.some((name) => (buffers[name] ?? '') !== (saved[name] ?? ''));
+    return meta.files.some(fileDirty);
+  }
+
+  function applyFileList(files: string[]): void {
+    meta.files = [...files];
+    savedMeta.files = [...files];
+  }
+
+  function addLoadedFile(name: string, content: string, files: string[]): void {
+    saved[name] = content;
+    buffers[name] = content;
+    states.delete(name);
+    applyFileList(files);
   }
 
   function metaDirty(): boolean {
@@ -743,15 +416,11 @@ export async function createStudio(sketchId: string): Promise<View> {
     fitTitleWidth();
   }
 
-  function updateCursor(): void {}
-
-  function updateHud(): void {}
-
   function refreshTabDirty(): void {
     for (const tab of tabbar.querySelectorAll<HTMLElement>('.file-tab')) {
       const name = tab.dataset.name;
       if (!name) continue;
-      tab.classList.toggle('dirty', (buffers[name] ?? '') !== (saved[name] ?? ''));
+      tab.classList.toggle('dirty', fileDirty(name));
     }
   }
 
@@ -761,7 +430,6 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   function refreshLibsUi(): void {
     refreshOpenPanel('lib');
-    updateHud();
     updateStatus();
   }
 
@@ -847,7 +515,6 @@ export async function createStudio(sketchId: string): Promise<View> {
         refreshTabDirty();
         updateStatus();
       }
-      if (update.docChanged || update.selectionSet) updateCursor();
     }),
   ];
 
@@ -866,7 +533,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     activeFile = name;
     view.setState(getState(name));
     renderTabs();
-    updateCursor();
     updateStatus();
     view.focus();
   }
@@ -906,8 +572,7 @@ export async function createStudio(sketchId: string): Promise<View> {
         states.set(name, oldState);
       }
       if (activeFile === oldName) activeFile = name;
-      meta.files = [...res.meta.files];
-      savedMeta.files = [...res.meta.files];
+      applyFileList(res.meta.files);
       renderTabs();
       updateStatus();
       showToast(`RENAMED: ${name}`);
@@ -921,7 +586,7 @@ export async function createStudio(sketchId: string): Promise<View> {
     const fragment = document.createDocumentFragment();
     for (const name of meta.files) {
       const isActive = name === activeFile;
-      const isDirty = (buffers[name] ?? '') !== (saved[name] ?? '');
+      const isDirty = fileDirty(name);
       const tab = el('div', {
         class: `file-tab${isActive ? ' active' : ''}${isDirty ? ' dirty' : ''}${renamingName === name ? ' renaming' : ''}`,
         'data-name': name,
@@ -1019,11 +684,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   async function addFile(): Promise<void> {
     try {
       const res = await api.createFile(id);
-      meta.files = [...res.meta.files];
-      savedMeta.files = [...res.meta.files];
-      saved[res.name] = res.content;
-      buffers[res.name] = res.content;
-      states.delete(res.name);
+      addLoadedFile(res.name, res.content, res.meta.files);
       switchFile(res.name);
       showToast(`ADDED: ${res.name}`);
     } catch (error) {
@@ -1036,7 +697,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       showToast('LAST_FILE');
       return;
     }
-    const dirty = (buffers[name] ?? '') !== (saved[name] ?? '');
+    const dirty = fileDirty(name);
     if (!window.confirm(`Delete ${name}${dirty ? ' (unsaved changes)' : ''}?`)) return;
     const oldIndex = meta.files.indexOf(name);
     try {
@@ -1044,13 +705,11 @@ export async function createStudio(sketchId: string): Promise<View> {
       delete buffers[name];
       delete saved[name];
       states.delete(name);
-      meta.files = [...res.meta.files];
-      savedMeta.files = [...res.meta.files];
+      applyFileList(res.meta.files);
       if (activeFile === name) {
         const nextName = meta.files[Math.min(oldIndex, meta.files.length - 1)];
         activeFile = nextName;
         view.setState(getState(nextName));
-        updateCursor();
       }
       renderTabs();
       updateStatus();
@@ -1093,7 +752,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   async function performSave(): Promise<boolean> {
-    const dirtyFiles = meta.files.filter((name) => (buffers[name] ?? '') !== (saved[name] ?? ''));
+    const dirtyFiles = meta.files.filter(fileDirty);
     if (dirtyFiles.length === 0 && !metaDirty()) return true;
     statusSaving = true;
     updateStatus();
@@ -1127,7 +786,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   function reloadPreview(): void {
-    clearConsole();
+    consolePanel.clear();
     previewFrame.src = devPreviewUrl();
   }
 
@@ -1659,7 +1318,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
     if (activeChanged) {
       view.setState(getState(activeFile));
-      updateCursor();
       renderTabs();
       updateStatus();
     }
@@ -1898,22 +1556,35 @@ export async function createStudio(sketchId: string): Promise<View> {
     });
   }
 
-  async function moveAssetInto(source: string, target: string): Promise<void> {
-    if (!(await saveAll())) return;
+  function referenceSuffix(count: number): string {
+    return count > 0 ? ` · ${count} REF${count === 1 ? '' : 'S'}` : '';
+  }
+
+  async function renameAssetThroughApi(
+    from: string,
+    to: string,
+    toastPrefix: 'MOVED' | 'RENAMED',
+    errorCode: 'MOVE_ERR' | 'RENAME_ERR',
+    adjustCurrentFolder: boolean,
+  ): Promise<void> {
     try {
-      const res = await api.renameAsset(source, target);
+      const res = await api.renameAsset(from, to);
       const currentChanged = applyAssetReferenceUpdates(res.referencesUpdated);
-      if (assetFolder === source || assetFolder.startsWith(`${source}/`)) {
-        assetFolder = res.to + assetFolder.slice(source.length);
+      if (adjustCurrentFolder && (assetFolder === from || assetFolder.startsWith(`${from}/`))) {
+        assetFolder = res.to + assetFolder.slice(from.length);
       }
       await reloadAssetLibrary();
       if (currentChanged) reloadPreview();
-      const refs = res.referenceCount > 0 ? ` · ${res.referenceCount} REF${res.referenceCount === 1 ? '' : 'S'}` : '';
-      showToast(`MOVED: ${res.to}${refs}`);
+      showToast(`${toastPrefix}: ${res.to}${referenceSuffix(res.referenceCount)}`);
     } catch (error) {
-      showToast(errorText(error, 'MOVE_ERR'));
+      showToast(errorText(error, errorCode));
       refreshAssetsUi();
     }
+  }
+
+  async function moveAssetInto(source: string, target: string): Promise<void> {
+    if (!(await saveAll())) return;
+    await renameAssetThroughApi(source, target, 'MOVED', 'MOVE_ERR', true);
   }
 
   function buildAssetsPanel(): HTMLElement {
@@ -2122,17 +1793,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       refreshAssetsUi();
       return;
     }
-    try {
-      const res = await api.renameAsset(oldPath, target);
-      const currentChanged = applyAssetReferenceUpdates(res.referencesUpdated);
-      await reloadAssetLibrary();
-      if (currentChanged) reloadPreview();
-      const refs = res.referenceCount > 0 ? ` · ${res.referenceCount} REF${res.referenceCount === 1 ? '' : 'S'}` : '';
-      showToast(`RENAMED: ${res.to}${refs}`);
-    } catch (error) {
-      showToast(errorText(error, 'RENAME_ERR'));
-      refreshAssetsUi();
-    }
+    await renameAssetThroughApi(oldPath, target, 'RENAMED', 'RENAME_ERR', false);
   }
 
   async function commitFolderRename(oldPath: string, rawValue: string): Promise<void> {
@@ -2146,20 +1807,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       refreshAssetsUi();
       return;
     }
-    try {
-      const res = await api.renameAsset(oldPath, target);
-      const currentChanged = applyAssetReferenceUpdates(res.referencesUpdated);
-      if (assetFolder === oldPath || assetFolder.startsWith(`${oldPath}/`)) {
-        assetFolder = res.to + assetFolder.slice(oldPath.length);
-      }
-      await reloadAssetLibrary();
-      if (currentChanged) reloadPreview();
-      const refs = res.referenceCount > 0 ? ` · ${res.referenceCount} REF${res.referenceCount === 1 ? '' : 'S'}` : '';
-      showToast(`RENAMED: ${res.to}${refs}`);
-    } catch (error) {
-      showToast(errorText(error, 'RENAME_ERR'));
-      refreshAssetsUi();
-    }
+    await renameAssetThroughApi(oldPath, target, 'RENAMED', 'RENAME_ERR', true);
   }
 
   async function promptNewFolder(): Promise<void> {
@@ -2234,11 +1882,7 @@ export async function createStudio(sketchId: string): Promise<View> {
           const name = uniqueCodeName(base, meta.files);
           const text = await file.text();
           const res = await api.createFile(id, { name, content: text });
-          saved[res.name] = res.content;
-          buffers[res.name] = res.content;
-          states.delete(res.name);
-          meta.files = [...res.meta.files];
-          savedMeta.files = [...res.meta.files];
+          addLoadedFile(res.name, res.content, res.meta.files);
           switchFile(res.name);
           showToast(`TAB_ADD: ${res.name}`);
         } else {
@@ -2517,7 +2161,6 @@ export async function createStudio(sketchId: string): Promise<View> {
    * ------------------------------------------------------------------ */
   view = new EditorView({ state: getState(activeFile), parent: editorHost });
   renderTabs();
-  updateCursor();
   updateStatus();
   // Jost Variable can finish loading after first paint; re-measure once ready.
   void document.fonts?.ready.then(() => fitTitleWidth());
@@ -2533,8 +2176,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       return true;
     },
     destroy(): void {
-      activeResizeCleanup?.();
-      window.removeEventListener('resize', onStudioResize);
+      layoutResizers.destroy();
       closeAssetMenu();
       quickPick.close();
       window.removeEventListener('keydown', onGlobalKeyDown);
