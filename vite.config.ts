@@ -20,9 +20,13 @@ export default defineConfig(({ command }) => {
     preview: {
       host: 'localhost',
       port: 4173,
+      // Sandboxed sketch iframes fetch shared assets from an opaque origin;
+      // GitHub Pages sends ACAO automatically, so mirror it for local preview.
+      headers: { 'Access-Control-Allow-Origin': '*' },
     },
     build: {
       target: 'es2022',
+      assetsDir: '_app',
       emptyOutDir: true,
       sourcemap: false,
     },

@@ -5,7 +5,7 @@
 
 | モード | 起動 / 入口 | できること |
 |---|---|---|
-| ローカル制作モード | `npm run dev` → <http://localhost:5173> | ブラウザでコード編集・保存、複数タブ、アセット/JS アップロード、ライブラリ登録・ON/OFF（現在の作品の JS ファイルからチェックボックスで登録可）、メタデータ編集、作品の作成・削除、VS Code 風ショートカット、サムネイル撮影（`npm run thumbnails` / `Cmd/Ctrl+Alt+T`） |
+| ローカル制作モード | `npm run dev` → <http://localhost:5173> | ブラウザでコード編集・保存、複数タブ、共有アセットのフォルダ管理（アップロード・移動/リネームで参照自動更新・削除時の利用スケッチ警告）、JS アップロード、ライブラリ登録・ON/OFF（現在の作品の JS ファイルからチェックボックスで登録可）、メタデータ編集、作品の作成・削除、VS Code 風ショートカット、サムネイル撮影（`npm run thumbnails` / `Cmd/Ctrl+Alt+T`） |
 | Web公開モード（静的） | `npm run build` → `dist/` を GitHub Pages へ | `public: true` の作品だけを静的サムネイルのギャラリーに掲載。作品を開くと再生、`showCode: true` の作品のみ読み取り専用コード閲覧 |
 
 `public: false` の下書きやエディタ・ローカル API は、公開ビルドに一切含まれません（`verify-dist` が検査）。
@@ -138,7 +138,11 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
   - **LIBRARIES**: 登録済みライブラリ一覧。`p5.js` は常に有効（CORE）、`p5.sound.js` / `Easing.js` / 追加したライブラリは **チェックボックス** でこの作品での ON/OFF を切り替えます。同じ一覧がどの作品の LIB からでも表示され、チェックボックスで有効化できます。`×` ボタンで登録解除（`libs/` のファイルと全作品の ON 設定からも除去）。
   - **FROM THIS SKETCH**: 現在の作品のコードファイル一覧を **チェックボックス** で表示。チェックするとそのファイルをライブラリとして `libs/` と `libs/registry.json` に登録します（未保存変更は先に保存。`p5.min.js` など組み込み名は登録不可）。チェックを外すと確認のうえ登録解除します。登録後は他の作品の LIB 一覧にも `p5.sound.js` と同じように表示され、チェックボックスで ON/OFF できます。
   - コマンドパレットの `Library: Add active tab from sketch` でも現在のアクティブタブを登録/更新できます。
-- **FILES**: アセットのドラッグ＆ドロップ / 選択アップロード。`.js` をアップロードすると新しいコードタブになります。鉛筆アイコン（またはファイル名をダブルクリック）でファイル名を変更できます（`Enter` で確定、`Esc` でキャンセル。新名も URL 安全な ASCII に正規化され、拡張子は対応アセット形式のまま。同名ファイルがある場合は `RENAME_ERR: ASSET_EXISTS`）。コード内の `assets/旧名` 参照は自動更新されません。コピーアイコンで `assets/<name>` をクリップボードへ、`×` アイコンで削除。
+- **FILES（共有アセット）**: `assets/` は**全スケッチ共有**のライブラリです。トップのパンくず（`ASSETS / images / ...`）でフォルダを移動し、`NEW FOLDER` で現在のフォルダにサブフォルダを作成（`images/`, `fonts/` などのネスト可）。アップロードは現在のフォルダへ入り、`.js` は従来どおりコードタブになります。
+  - **リネーム / 移動**: ファイル・フォルダの鉛筆アイコン（またはファイル名をダブルクリック）で入力欄を開き、`Enter` 確定 / `Esc` キャンセル。入力欄は `assets/` からの相対パス（例: `images/photo.png`）なので、パスを書き換えるだけで別フォルダへ移動できます（必要な親フォルダは自動作成）。名前は URL 安全な ASCII に正規化され、同名がある場合は `RENAME_ERR: ASSET_EXISTS`、`.js` や未対応拡張子は拒否されます。
+  - **コード参照の自動更新**: フォルダ/ファイルのリネーム・移動時、全スケッチの `.js` にある静的参照（`assets/images/photo.png` や `'./assets/...'`、フォルダ改名なら配下の `assets/<folder>/...` すべて）を新しいパスへ書き換えます（トーストに更新数）。現在開いているスケッチはエディタ内容とプレビューにも反映。ただしテンプレート補間や文字列連結で組み立てた動的パス、`libs/` 内、素材ファイル内の参照は対象外です。
+  - **削除**: × を押すと、そのアセット（フォルダなら配下すべて）を利用しているスケッチ名とファイル名を確認ダイアログに表示します（「Used in N sketches: ...」）。キャンセルすれば何も消えず、確認すると削除されます（コード内の参照は残るため壊れる点に注意。削除前に未保存の編集は保存されます）。
+  - コピーアイコンで `assets/<path>` をクリップボードへ。
 - **SETTINGS**: `SHORTCUTS` 一覧のみ。テーマカラーの変更 UI はありません（配色は白地・黒・`#0f0` 固定）。公開側に SETTINGS はありません。
 
 ### コード規約（p5 グローバルモード）
@@ -150,9 +154,10 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
   ```
 
 - トップレベルの `const` / `class` / `function` は後続ファイルからそのまま参照できます（例: `sketch.js` から `Easing.outCubic(t)` や別タブの関数を呼ぶ）。
-- アセットは実行ページからの相対パスで参照します（例: `loadImage('assets/My_Dot_1.png')`、`loadJSON('assets/data.json')`）。
-- アセットのファイル名はアップロード時に URL 安全な ASCII 名へ変換されます（`My Photo (1).PNG` → `My_Photo_1.png`）。同名は `-2` が付きます。
+- アセットは**全スケッチ共有**です。実行ページは `<base href="../../">` を持つため、作品コード内では `assets/images/foo.png` のような **`assets/` からの相対パス**で参照します（例: `loadImage('assets/images/foo.png')`、`loadJSON('assets/data/items.json')`）。dev では `/assets/...`、GitHub Pages では `/<repo>/assets/...` に解決されます。
+- フォルダ名は `[A-Za-z0-9][A-Za-z0-9_-]*`（40文字まで、最大 8 階層）。アセットのファイル名はアップロード時に URL 安全な ASCII 名へ変換されます（`My Photo (1).PNG` → `My_Photo_1.png`）。同じフォルダ内の同名ファイルは `-2` が付きます。
 - 対応アセット拡張子: `png jpg jpeg gif webp svg ttf otf woff woff2 json csv txt frag vert glsl mp3 wav ogg m4a mp4 webm`（1 ファイル最大 20MB）。`.js` はコードタブへ。
+- 自動書き換えはコード内の `assets/...` 文字列（コメント含む）が対象です。`'assets/images/' + name` やテンプレート補間 `${...}` で組み立てたパス、`libs/` のコード、JSON などのアセット内に書かれたパスは追従しません。フォルダ改名は `assets/<folder>/` プレフィックス一致で配下の静的パスをまとめて更新します。
 - ライブラリ: 同梱の `Easing.js` と `p5.sound.js` が最初から登録済みです。自作クラスは `libs/` に `.js` として置くか、LIB の `FROM THIS SKETCH` で現在の作品の JS ファイルをチェックして登録し、各作品の LIB 一覧でチェックボックスを ON にするとグローバルに使えます（例: `libs/easing.js`）。リモート URL のライブラリは CDN 等から直接読み込まれます（オフラインでは使えません）。
 
 ## データ構造
@@ -165,8 +170,12 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 │     ├─ sketch.json            # メタデータ
 │     ├─ sketch.js              # コードタブ（ルート直下の .js、順序 = タブ順）
 │     ├─ utils.js
-│     ├─ thumb.webp             # ギャラリー用サムネイル（600×600 WebP、npm run thumbnails で生成）
-│     └─ assets/                # 画像・フォント・JSON 等
+│     └─ thumb.webp             # ギャラリー用サムネイル（600×600 WebP、npm run thumbnails で生成）
+├─ assets/                      # 全スケッチ共有アセット（Git 管理、フォルダ自由。素材は公開可のみ）
+│  ├─ images/
+│  │  └─ foo.png
+│  └─ fonts/
+│     └─ bar.ttf
 ├─ libs/                        # ライブラリ登録庫（Git 管理）
 │  ├─ registry.json
 │  ├─ p5.min.js                 # p5 1.11.13（LGPL-2.1, libs/p5.LICENSE.txt）
@@ -209,6 +218,8 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 - `showCode`: `false` にすると公開側のコード閲覧ボタンが出ません。**実行用 JS 自体は配信される**ため、ソース秘匿の仕組みではありません。
 - ギャラリーの円サイズ・初期位置・速度は実行時の乱数とパラメータから決めます（`sketch.json` には保存しません）。
 - manifest には `thumbUrl`（`sketches/<id>/thumb.webp` または `null`）が入り、公開ビルドでは public 作品のサムネイルだけをコピーします。
+- 実行ページ（dev の `sketches/<id>/__preview.html` / 公開 `sketches/<id>/index.html`）は `<base href="../../">` とサイトルート相対のスクリプト（`libs/...`, `sketches/<id>/...`）を使います。
+- 公開ビルドでは、アプリのバンドルは `dist/_app/`（Vite の `build.assetsDir: '_app'`）、共有アセットは `dist/assets/` にフォルダ構造ごとコピーされます。**`assets/` に置いた素材は公開前提**として扱ってください（`public: false` の作品からしか使っていなくても `dist/assets/` に含まれます）。
 - `libraries`: ON にしたライブラリ ID（`p5` は暗黙で常に先頭）。
 - ライセンス: `CC0-1.0` / `CC-BY-4.0` / `CC-BY-SA-4.0` / `CC-BY-NC-4.0` / `MIT` / `ARR`（All Rights Reserved）。
 - **注意**: リポジトリを公開設定にすると、`public: false` の下書きも GitHub 上では誰でも閲覧できます。`public: false` は「サイトに載せない」という意味です。認証情報や公開不可の素材はコミットしないでください。
@@ -259,7 +270,7 @@ git switch main && git pull --ff-only
 
 - 書き込み API は `npm run dev` の Vite プラグイン内にのみ存在し、本番ビルドには含まれません（`src/local/` と `server/` は dev 専用）。
 - dev サーバーは `localhost` にバインド。API はループバック接続・`Host`・`Origin`・`Sec-Fetch-Site`・カスタムヘッダ `x-5ketch-local: 1` を検証します。**`--host 0.0.0.0` 等で LAN に公開しないでください。**
-- パスは ID / ファイル名のホワイトリスト検証に加え、`path.resolve` 後のルート内チェックと symlink 拒否を実施。ファイル書き込みは一時ファイル + rename のアトミック書き込み、サイズ上限あり（コード 1MB / ライブラリ 8MB / アセット 20MB）。
+- パスは ID / ファイル名 / フォルダ名のホワイトリスト検証に加え、`path.resolve` 後のルート内チェックと symlink 拒否を実施。ファイル書き込みは一時ファイル + rename のアトミック書き込み、サイズ上限あり（コード 1MB / ライブラリ 8MB / アセット 20MB）。共有アセットの API は `/api/assets` 以下（`listAssetLibrary` / `uploadAsset` / `createAssetFolder` / `renameAssetPath` / `assetUsage` / `deleteAssetPath`）に集約し、旧 per-sketch の `sketches/<id>/assets` は廃止しました。
 - プレビュー iframe は `sandbox="allow-scripts allow-downloads allow-pointer-lock"`（`allow-same-origin` なし）で親ページ・API から隔離。実行に必要な静的 GET（`/sketches/*`、`/libs/*`）のみ `Access-Control-Allow-Origin: *` を返します。ローカル撮影用のブリッジは dev の `__preview.html` にだけ注入し、`postMessage` で canvas の 600×600 WebP を親へ返します（公開 `index.html` には含めず `verify-dist` が検査）。
 - `verify-dist` は、`dist/` に非公開作品・`sketch.json`・非公開サムネイル・API 文字列・CodeMirror / エディタコード・クイックピック / ライブラリ登録系のローカル実装が含まれていないことを検査し、1 件でもあればビルドを失敗させます。
 - ローカル専用 API には `POST /api/libs/from-sketch`（作品の保存済み `.js` をライブラリ登録/更新）、`POST /api/sketches/:id/thumbnail`（`image/webp` の現在フレーム保存）があり、どれも /api のループバック + `x-5ketch-local` ガードと検証を通ります。

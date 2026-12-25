@@ -19,8 +19,8 @@ function runtimeSrc(entry) {
   if (entry.url) return entry.url;
   if (entry.src) {
     const fileName = entry.src.replace(/^libs\//, '');
-    // Runtime pages live at sketches/<id>/ so shared libraries are two levels up.
-    return `../../libs/${fileName}`;
+    // Runtime pages set <base href="../../">, so scripts are root-relative within the site.
+    return `libs/${fileName}`;
   }
   return null;
 }
@@ -112,14 +112,16 @@ const THUMBNAIL_BRIDGE = `<script>
 
 /**
  * Classic-script runtime: p5 -> enabled libraries -> sketch tabs (in tab order).
- * @param {{ title?: string, libraries: RuntimeLibrary[], files: string[], thumbnailBridge?: boolean }} options
+ * `base href="../../"` makes the site root the base URL, so sketch code can use
+ * shared asset paths like `assets/images/foo.png` in dev and on GitHub Pages.
+ * @param {{ id: string, title?: string, libraries: RuntimeLibrary[], files: string[], thumbnailBridge?: boolean }} options
  */
-export function renderRuntimeHtml({ title, libraries, files, thumbnailBridge = false }) {
+export function renderRuntimeHtml({ id, title, libraries, files, thumbnailBridge = false }) {
   const libTags = libraries
     .map((lib) => `  <script src="${escapeHtml(lib.src)}"></script>`)
     .join('\n');
   const fileTags = files
-    .map((file) => `  <script src="./${escapeHtml(file)}"></script>`)
+    .map((file) => `  <script src="sketches/${escapeHtml(id)}/${escapeHtml(file)}"></script>`)
     .join('\n');
   const bridgeTag = thumbnailBridge ? `\n${THUMBNAIL_BRIDGE}` : '';
   return `<!doctype html>
@@ -127,6 +129,7 @@ export function renderRuntimeHtml({ title, libraries, files, thumbnailBridge = f
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="../../">
 <title>${escapeHtml(title || 'sketch')}</title>
 <style>
 html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000; }

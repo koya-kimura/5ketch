@@ -58,6 +58,56 @@ export function isAssetName(value) {
   return typeof value === 'string' && ASSET_NAME_RE.test(value);
 }
 
+export const ASSET_DIR_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/;
+export const ASSET_DEPTH_MAX = 8;
+
+/** @param {unknown} value */
+export function isAssetDirName(value) {
+  return typeof value === 'string' && ASSET_DIR_RE.test(value);
+}
+
+/** @param {unknown} value */
+export function isAllowedAssetName(value) {
+  if (!isAssetName(value)) return false;
+  const dot = value.lastIndexOf('.');
+  if (dot <= 0) return false;
+  return ASSET_EXTS.includes(value.slice(dot).toLowerCase());
+}
+
+/** Folder segment sanitizer for shared assets (letters, digits, _ and - only). */
+export function sanitizeAssetDirName(original) {
+  return sanitizeToken(original, 'folder', 40, '_');
+}
+
+/**
+ * Split a relative path under the shared `assets/` root. Optional leading
+ * `assets/` is accepted; `.` / `..`, backslash traversal and unsafe segments fail.
+ * @param {string} input
+ * @returns {string[] | null}
+ */
+export function parseAssetRelPath(input) {
+  if (typeof input !== 'string') return null;
+  let value = input.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (value.startsWith('assets/')) value = value.slice('assets/'.length);
+  value = value.replace(/\/+$/, '');
+  if (!value) return null;
+  const segments = value.split('/');
+  if (segments.length === 0 || segments.length > ASSET_DEPTH_MAX) return null;
+  if (segments.some((segment) => !isAssetName(segment))) return null;
+  return segments;
+}
+
+/** @param {string} relPath */
+export function assetParent(relPath) {
+  const slash = relPath.lastIndexOf('/');
+  return slash === -1 ? '' : relPath.slice(0, slash);
+}
+
+/** @param {string} relPath */
+export function assetBaseName(relPath) {
+  return relPath.slice(relPath.lastIndexOf('/') + 1);
+}
+
 /** @param {unknown} value */
 export function isDateString(value) {
   if (typeof value !== 'string' || !DATE_RE.test(value)) return false;

@@ -6,17 +6,20 @@ import {
   addLibraryFromSketch,
   addLocalLibrary,
   addRemoteLibrary,
+  assetUsage,
   buildManifest,
   buildRuntimePreviewHtml,
+  createAssetFolder,
   createSketch,
   createSketchFile,
-  deleteAsset,
+  deleteAssetPath,
   deleteSketch,
   deleteSketchFile,
   getSketchDetail,
+  listAssetLibrary,
   readRegistry,
   removeLibrary,
-  renameAsset,
+  renameAssetPath,
   renameSketchFile,
   resolveInside,
   saveSketchFile,
@@ -24,7 +27,14 @@ import {
   saveSketchThumbnail,
   uploadAsset,
 } from './store.mjs';
-import { isAssetName, isCodeFileName, isLibFileName, isSketchId } from '../shared/validate.mjs';
+import {
+  ASSET_DEPTH_MAX,
+  isAllowedAssetName,
+  isAssetDirName,
+  isCodeFileName,
+  isLibFileName,
+  isSketchId,
+} from '../shared/validate.mjs';
 
 const API_HEADER = 'x-5ketch-local';
 
@@ -245,6 +255,8 @@ export function createLocalMiddleware(root) {
       pathname.startsWith('/sketches/') ||
       pathname === '/libs' ||
       pathname.startsWith('/libs/') ||
+      pathname === '/assets' ||
+      pathname.startsWith('/assets/') ||
       pathname === '/data/sketches.json';
 
     if (!isOurPath) {
@@ -329,6 +341,47 @@ export function createLocalMiddleware(root) {
           }
         }
 
+        // /api/assets — shared asset library (folders + files across all sketches)
+        if (route[0] === 'assets') {
+          if (route.length === 1) {
+            if (method === 'GET') {
+              sendJson(res, 200, listAssetLibrary(root));
+              return;
+            }
+            if (method === 'POST') {
+              const folder = decodeHeader(req.headers['x-folder']);
+              const originalName = decodeHeader(req.headers['x-filename']);
+              const buffer = await readBody(req, LIMITS.assetBytes);
+              const asset = uploadAsset(root, folder, originalName, buffer);
+              sendJson(res, 201, asset);
+              return;
+            }
+            if (method === 'DELETE') {
+              const result = deleteAssetPath(root, url.searchParams.get('path') || '');
+              sendJson(res, 200, { ok: true, ...result });
+              return;
+            }
+          }
+          if (route.length === 2 && route[1] === 'folders' && method === 'POST') {
+            const body = await readJson(req);
+            const folder = createAssetFolder(root, body.path);
+            sendJson(res, 201, folder);
+            return;
+          }
+          if (route.length === 2 && route[1] === 'rename' && method === 'POST') {
+            const body = await readJson(req);
+            const result = renameAssetPath(root, body.from, body.to);
+            sendJson(res, 200, result);
+            return;
+          }
+          if (route.length === 2 && route[1] === 'usage' && method === 'GET') {
+            const usage = assetUsage(root, url.searchParams.get('path') || '');
+            sendJson(res, 200, usage);
+            return;
+          }
+          throw new StoreError(404, 'NOT_FOUND', 'Unknown assets API route');
+        }
+
         // /api/sketches/:id ...
         if (route[0] === 'sketches' && route.length >= 2) {
           const id = route[1];
@@ -400,26 +453,6 @@ export function createLocalMiddleware(root) {
             return;
           }
 
-          if (route.length === 3 && route[2] === 'assets' && method === 'POST') {
-            const originalName = decodeHeader(req.headers['x-filename']);
-            const buffer = await readBody(req, LIMITS.assetBytes);
-            const asset = uploadAsset(root, id, originalName, buffer);
-            sendJson(res, 201, asset);
-            return;
-          }
-
-          if (route.length === 5 && route[2] === 'assets' && route[4] === 'rename' && method === 'POST') {
-            const body = await readJson(req);
-            const asset = renameAsset(root, id, route[3], body.to);
-            sendJson(res, 200, asset);
-            return;
-          }
-
-          if (route.length === 4 && route[2] === 'assets' && method === 'DELETE') {
-            deleteAsset(root, id, route[3]);
-            sendJson(res, 200, { ok: true });
-            return;
-          }
         }
 
         throw new StoreError(404, 'NOT_FOUND', 'Unknown API route');
@@ -467,15 +500,6 @@ export function createLocalMiddleware(root) {
           sendStaticFile(root, res, ['sketches', segments[1], segments[2]], headOnly);
           return;
         }
-        if (
-          segments.length === 4 &&
-          isSketchId(segments[1]) &&
-          segments[2] === 'assets' &&
-          isAssetName(segments[3])
-        ) {
-          sendStaticFile(root, res, ['sketches', segments[1], 'assets', segments[3]], headOnly);
-          return;
-        }
         res.statusCode = 404;
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
         res.end('Not found');
@@ -485,6 +509,23 @@ export function createLocalMiddleware(root) {
       if (segments[0] === 'libs') {
         if (segments.length === 2 && isLibFileName(segments[1])) {
           sendStaticFile(root, res, ['libs', segments[1]], headOnly);
+          return;
+        }
+        res.statusCode = 404;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end('Not found');
+        return;
+      }
+
+      if (segments[0] === 'assets') {
+        const rest = segments.slice(1);
+        const valid =
+          rest.length > 0 &&
+          rest.length <= ASSET_DEPTH_MAX &&
+          rest.slice(0, -1).every((segment) => isAssetDirName(segment)) &&
+          isAllowedAssetName(rest[rest.length - 1]);
+        if (valid) {
+          sendStaticFile(root, res, ['assets', ...rest], headOnly);
           return;
         }
         res.statusCode = 404;

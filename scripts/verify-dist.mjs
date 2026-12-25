@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildManifest, listSketchIds, readRegistry, readSketchMeta } from '../server/store.mjs';
+import { buildManifest, listAssetLibrary, listSketchIds, readRegistry, readSketchMeta } from '../server/store.mjs';
 import { runtimeLibs } from '../shared/runtime.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -83,16 +83,19 @@ for (const meta of metas.filter((item) => item.public)) {
     m[1].replace(/&amp;/g, '&'),
   );
   const expectedLibs = runtimeLibs(registry, meta.libraries).map((lib) => lib.src);
-  const expectedSrcs = [...expectedLibs, ...meta.files.map((file) => `./${file}`)];
+  const expectedSrcs = [...expectedLibs, ...meta.files.map((file) => `sketches/${meta.id}/${file}`)];
   if (JSON.stringify(scriptSrcs) !== JSON.stringify(expectedSrcs)) {
     fail(`runtime script order mismatch for ${meta.id}: ${JSON.stringify(scriptSrcs)}`);
   }
-  if (scriptSrcs[0] !== '../../libs/p5.min.js') {
+  if (scriptSrcs[0] !== 'libs/p5.min.js') {
     fail(`runtime for ${meta.id} does not start with p5: ${String(scriptSrcs[0])}`);
+  }
+  if (!html.includes('<base href="../../">')) {
+    fail(`runtime for ${meta.id} is missing <base href="../../">`);
   }
   for (const src of scriptSrcs) {
     if (/^https?:\/\//.test(src)) continue;
-    const resolved = path.resolve(dir, src);
+    const resolved = path.resolve(dist, src);
     if (!resolved.startsWith(path.resolve(dist) + path.sep)) {
       fail(`runtime script escapes dist in ${meta.id}: ${src}`);
       continue;
@@ -117,9 +120,23 @@ for (const meta of metas.filter((item) => item.public)) {
   ]);
   for (const file of walkFiles(dir)) {
     const rel = path.relative(dir, file).split(path.sep).join('/');
-    if (allowed.has(rel) || /^assets\/[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(rel)) continue;
+    if (allowed.has(rel)) continue;
     fail(`unexpected file in dist/sketches/${meta.id}: ${rel}`);
   }
+}
+
+// 3b. Shared assets must be copied 1:1 to dist/assets (public bundle lives in dist/_app).
+const assetLibrary = listAssetLibrary(root);
+const expectedAssets = new Set(assetLibrary.assets.map((asset) => asset.path));
+const distAssetsDir = path.join(dist, 'assets');
+const distAssetFiles = fs.existsSync(distAssetsDir)
+  ? walkFiles(distAssetsDir).map((file) => path.relative(distAssetsDir, file).split(path.sep).join('/'))
+  : [];
+for (const assetPath of expectedAssets) {
+  if (!distAssetFiles.includes(assetPath)) fail(`missing shared asset in dist: assets/${assetPath}`);
+}
+for (const assetPath of distAssetFiles) {
+  if (!expectedAssets.has(assetPath)) fail(`unexpected file in dist/assets: ${assetPath}`);
 }
 
 // 4. No sketch.json anywhere in dist.
@@ -130,7 +147,7 @@ for (const file of walkFiles(dist)) {
 }
 
 // 5. Production app bundle must not contain local editor / API code.
-const appSurfaces = [indexFile, ...walkFiles(path.join(dist, 'assets')), path.join(dist, 'data', 'sketches.json')];
+const appSurfaces = [indexFile, ...walkFiles(path.join(dist, '_app')), path.join(dist, 'data', 'sketches.json')];
 const appForbidden = [
   'x-5ketch-local',
   '/api/sketches',

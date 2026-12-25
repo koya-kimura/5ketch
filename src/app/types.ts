@@ -21,14 +21,48 @@ export interface Manifest {
 
 export interface AssetInfo {
   name: string;
+  /** Path relative to the shared assets/ root, e.g. "images/foo.png". */
   path: string;
   size: number;
+}
+
+export interface AssetLibrary {
+  folders: string[];
+  assets: AssetInfo[];
+}
+
+export interface AssetUsageSketch {
+  id: string;
+  title: string;
+  files: string[];
+  count: number;
+}
+
+export interface AssetUsage {
+  path: string;
+  kind: 'file' | 'folder';
+  usedBy: AssetUsageSketch[];
+  total: number;
+  references: number;
+}
+
+export interface AssetReferenceUpdate {
+  sketchId: string;
+  file: string;
+  content: string;
+}
+
+export interface AssetRenameResult {
+  from: string;
+  to: string;
+  kind: 'file' | 'folder';
+  referencesUpdated: AssetReferenceUpdate[];
+  referenceCount: number;
 }
 
 export interface SketchDetail {
   meta: SketchMeta;
   files: Record<string, string>;
-  assets: AssetInfo[];
 }
 
 export interface LibraryEntry {

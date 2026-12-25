@@ -8,21 +8,23 @@ import {
   addLibraryFromSketch,
   addLocalLibrary,
   addRemoteLibrary,
+  assetUsage,
   buildManifest,
   buildRuntimePreviewHtml,
+  createAssetFolder,
   createSketch,
   createSketchFile,
-  deleteAsset,
+  deleteAssetPath,
   deleteSketch,
   deleteSketchFile,
   getSketchDetail,
   hasSketchThumbnail,
-  listAssets,
+  listAssetLibrary,
   listSketchIds,
   readRegistry,
   readSketchMeta,
   removeLibrary,
-  renameAsset,
+  renameAssetPath,
   renameSketchFile,
   resolveInside,
   saveSketchFile,
@@ -83,8 +85,8 @@ test('createSketch creates template files with private defaults and unique ids',
     assert.deepEqual(a.meta.libraries, []);
     assert.equal(a.meta.createdAt, '2026-12-24');
     assert.equal(a.files['sketch.js'], '// template\nfunction setup() {}\n');
-    assert.deepEqual(a.assets, []);
-    assert.equal(fs.existsSync(path.join(fx.root, 'sketches', a.meta.id, 'assets')), true);
+    assert.equal('assets' in a, false);
+    assert.equal(fs.existsSync(path.join(fx.root, 'sketches', a.meta.id, 'assets')), false);
 
     const b = createSketch(fx.root, { title: 'My Work', date: new Date(2026, 11, 24) });
     assert.equal(b.meta.id, '2026-12-24-my-work-2');
@@ -188,65 +190,186 @@ test('multi-file operations: add, save, rename, delete, and safety limits', () =
   }
 });
 
-test('asset upload sanitizes, dedupes, lists and deletes; JS and unsafe types are rejected', () => {
+test('shared asset library: nested folders, upload dedupe, sanitize, list and delete', () => {
   const fx = makeFixture();
   try {
-    const { meta } = createSketch(fx.root, { title: 'Assets', date: new Date(2026, 11, 24) });
-    const id = meta.id;
+    const first = uploadAsset(fx.root, '', 'My Photo (1).PNG', Buffer.from([1, 2, 3]));
+    assert.deepEqual(first, { name: 'My_Photo_1.png', path: 'My_Photo_1.png', size: 3 });
+    const second = uploadAsset(fx.root, '', 'My Photo (1).PNG', Buffer.from([4]));
+    assert.equal(second.path, 'My_Photo_1-2.png');
+    const third = uploadAsset(fx.root, 'images/My Pics', 'Cover Photo.PNG', Buffer.from([5, 6]));
+    assert.deepEqual(third, { name: 'Cover_Photo.png', path: 'images/My_Pics/Cover_Photo.png', size: 2 });
+    const fourth = uploadAsset(fx.root, 'assets/fonts', 'Body Text.ttf', Buffer.from('font'));
+    assert.deepEqual(fourth, { name: 'Body_Text.ttf', path: 'fonts/Body_Text.ttf', size: 4 });
 
-    const first = uploadAsset(fx.root, id, 'My Photo (1).PNG', Buffer.from([1, 2, 3]));
-    assert.equal(first.name, 'My_Photo_1.png');
-    assert.equal(first.path, 'assets/My_Photo_1.png');
-    assert.equal(first.size, 3);
-    const second = uploadAsset(fx.root, id, 'My Photo (1).PNG', Buffer.from([4]));
-    assert.equal(second.name, 'My_Photo_1-2.png');
-    const third = uploadAsset(fx.root, id, 'data.json', Buffer.from('{}'));
-    assert.equal(third.name, 'data.json');
+    assert.deepEqual(createAssetFolder(fx.root, 'icons/ui'), { path: 'icons/ui' });
+    expectStoreError(() => createAssetFolder(fx.root, 'icons/ui'), 'FOLDER_EXISTS');
+    expectStoreError(() => createAssetFolder(fx.root, '   '), 'BAD_ASSET_PATH');
+    expectStoreError(() => createAssetFolder(fx.root, '../evil'), 'BAD_ASSET_PATH');
 
-    assert.deepEqual(listAssets(fx.root, id).map((a) => a.name), ['data.json', 'My_Photo_1-2.png', 'My_Photo_1.png']);
+    const library = listAssetLibrary(fx.root);
+    assert.deepEqual(library.folders, ['fonts', 'icons', 'icons/ui', 'images', 'images/My_Pics'].sort((a, b) => a.localeCompare(b)));
+    assert.deepEqual(
+      library.assets.map((asset) => asset.path),
+      ['fonts/Body_Text.ttf', 'images/My_Pics/Cover_Photo.png', 'My_Photo_1-2.png', 'My_Photo_1.png'].sort((a, b) => a.localeCompare(b)),
+    );
 
-    expectStoreError(() => uploadAsset(fx.root, id, 'evil.html', Buffer.from('<script>')), 'UNSUPPORTED_TYPE');
-    expectStoreError(() => uploadAsset(fx.root, id, 'evil.js', Buffer.from('x')), 'USE_CODE_UPLOAD');
-    expectStoreError(() => uploadAsset(fx.root, id, 'pic.png', Buffer.alloc(0)), 'EMPTY_FILE');
-    expectStoreError(() => uploadAsset(fx.root, id, 'noext', Buffer.from('x')), 'UNSUPPORTED_TYPE');
+    expectStoreError(() => uploadAsset(fx.root, '', 'evil.html', Buffer.from('<script>')), 'UNSUPPORTED_TYPE');
+    expectStoreError(() => uploadAsset(fx.root, '', 'evil.js', Buffer.from('x')), 'USE_CODE_UPLOAD');
+    expectStoreError(() => uploadAsset(fx.root, '', 'pic.png', Buffer.alloc(0)), 'EMPTY_FILE');
+    expectStoreError(() => uploadAsset(fx.root, '', 'noext', Buffer.from('x')), 'UNSUPPORTED_TYPE');
+    expectStoreError(() => uploadAsset(fx.root, '../outside', 'x.png', Buffer.from('x')), 'BAD_ASSET_PATH');
 
-    deleteAsset(fx.root, id, 'data.json');
-    assert.equal(listAssets(fx.root, id).some((a) => a.name === 'data.json'), false);
-    expectStoreError(() => deleteAsset(fx.root, id, 'data.json'), 'ASSET_NOT_FOUND');
-    expectStoreError(() => deleteAsset(fx.root, id, '../sketch.js'), 'BAD_ASSET_NAME');
+    assert.deepEqual(deleteAssetPath(fx.root, 'images/My_Pics/Cover_Photo.png'), {
+      path: 'images/My_Pics/Cover_Photo.png',
+      kind: 'file',
+    });
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'images', 'My_Pics', 'Cover_Photo.png')), false);
+    expectStoreError(() => deleteAssetPath(fx.root, 'images/My_Pics/Cover_Photo.png'), 'ASSET_NOT_FOUND');
+    assert.deepEqual(deleteAssetPath(fx.root, 'images'), { path: 'images', kind: 'folder' });
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'images')), false);
+    expectStoreError(() => deleteAssetPath(fx.root, '../sketch.js'), 'BAD_ASSET_PATH');
+    expectStoreError(() => deleteAssetPath(fx.root, ''), 'BAD_ASSET_PATH');
+    assert.deepEqual(listAssetLibrary(fx.root).folders, ['fonts', 'icons', 'icons/ui']);
   } finally {
     fx.cleanup();
   }
 });
 
-test('renameAsset sanitizes names, rejects collisions/unsafe types and keeps listing sorted', () => {
+test('renameAssetPath moves files/folders, rewrites static sketch references and reports usage', () => {
   const fx = makeFixture();
   try {
-    const { meta: base } = createSketch(fx.root, { title: 'Asset Rename', date: new Date(2026, 11, 24) });
-    const id = base.id;
-    uploadAsset(fx.root, id, 'My Photo (1).PNG', Buffer.from([1, 2, 3]));
+    const sketchA = createSketch(fx.root, { title: 'Use Assets', date: new Date(2026, 11, 24) });
+    const sketchB = createSketch(fx.root, { title: 'Second Use', date: new Date(2026, 11, 24) });
+    const sketchC = createSketch(fx.root, { title: 'Unrelated', date: new Date(2026, 11, 24) });
+    const idA = sketchA.meta.id;
+    const idB = sketchB.meta.id;
+    const idC = sketchC.meta.id;
+    createSketchFile(fx.root, idA, { name: 'helper.js', content: '// no asset refs here\n' });
+    saveSketchFile(
+      fx.root,
+      idA,
+      'sketch.js',
+      [
+        '// assets/images/photo.png in a comment',
+        "const a = 'assets/images/photo.png';",
+        'const b = "./assets/images/photo.png?v=1";',
+        "const c = 'assets/images2/other.png';",
+        "const d = 'myassets/images/photo.png';",
+        "const e = 'assets/images/photo.png2';",
+        "const f = 'assets/images/photo.png';",
+        '',
+      ].join('\n'),
+    );
+    saveSketchFile(
+      fx.root,
+      idB,
+      'sketch.js',
+      "loadImage('assets/images/photo.png');\nloadImage('assets/images/photo.png');\n",
+    );
+    saveSketchFile(fx.root, idC, 'sketch.js', "loadImage('assets/images2/other.png');\n");
+    uploadAsset(fx.root, 'images', 'photo.png', Buffer.from([1, 2, 3]));
+    uploadAsset(fx.root, 'images2', 'other.png', Buffer.from([4]));
 
-    const renamed = renameAsset(fx.root, id, 'My_Photo_1.png', 'Cover Photo.PNG');
-    assert.deepEqual(renamed, { name: 'Cover_Photo.png', path: 'assets/Cover_Photo.png', size: 3 });
-    const assetsDir = path.join(fx.root, 'sketches', id, 'assets');
-    assert.equal(fs.existsSync(path.join(assetsDir, 'My_Photo_1.png')), false);
-    assert.equal(fs.existsSync(path.join(assetsDir, 'Cover_Photo.png')), true);
+    // Rename inside the same folder (target sanitized); static references rewritten with boundaries intact.
+    const renamed = renameAssetPath(fx.root, 'images/photo.png', 'images/Cover Photo.PNG');
+    assert.equal(renamed.from, 'images/photo.png');
+    assert.equal(renamed.to, 'images/Cover_Photo.png');
+    assert.equal(renamed.kind, 'file');
+    assert.equal(renamed.referenceCount, 6); // A: 4, B: 2
+    assert.deepEqual(
+      renamed.referencesUpdated.map((update) => `${update.sketchId}/${update.file}`).sort(),
+      [`${idA}/sketch.js`, `${idB}/sketch.js`].sort(),
+    );
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'sketches', idA, 'sketch.js'), 'utf8'),
+      [
+        '// assets/images/Cover_Photo.png in a comment',
+        "const a = 'assets/images/Cover_Photo.png';",
+        'const b = "./assets/images/Cover_Photo.png?v=1";',
+        "const c = 'assets/images2/other.png';",
+        "const d = 'myassets/images/photo.png';",
+        "const e = 'assets/images/photo.png2';",
+        "const f = 'assets/images/Cover_Photo.png';",
+        '',
+      ].join('\n'),
+    );
+    assert.equal(fs.readFileSync(path.join(fx.root, 'sketches', idA, 'helper.js'), 'utf8'), '// no asset refs here\n');
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'sketches', idB, 'sketch.js'), 'utf8'),
+      "loadImage('assets/images/Cover_Photo.png');\nloadImage('assets/images/Cover_Photo.png');\n",
+    );
+    assert.equal(
+      renamed.referencesUpdated.find((update) => update.sketchId === idB).content,
+      "loadImage('assets/images/Cover_Photo.png');\nloadImage('assets/images/Cover_Photo.png');\n",
+    );
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'images', 'photo.png')), false);
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'images', 'Cover_Photo.png')), true);
 
-    // same normalized name is a no-op
-    assert.deepEqual(renameAsset(fx.root, id, 'Cover_Photo.png', 'Cover Photo.PNG'), {
-      name: 'Cover_Photo.png',
-      path: 'assets/Cover_Photo.png',
-      size: 3,
-    });
+    const usage = assetUsage(fx.root, 'images/Cover_Photo.png');
+    assert.equal(usage.kind, 'file');
+    assert.equal(usage.total, 2);
+    assert.equal(usage.references, 6);
+    const usageA = usage.usedBy.find((item) => item.id === idA);
+    assert.equal(usageA.title, 'Use Assets');
+    assert.deepEqual(usageA.files, ['sketch.js']);
+    assert.equal(usageA.count, 4);
 
-    uploadAsset(fx.root, id, 'other.png', Buffer.from([9]));
-    expectStoreError(() => renameAsset(fx.root, id, 'Cover_Photo.png', 'other.png'), 'ASSET_EXISTS');
-    expectStoreError(() => renameAsset(fx.root, id, 'Cover_Photo.png', 'evil.html'), 'UNSUPPORTED_TYPE');
-    expectStoreError(() => renameAsset(fx.root, id, 'Cover_Photo.png', 'script.js'), 'USE_CODE_UPLOAD');
-    expectStoreError(() => renameAsset(fx.root, id, 'Cover_Photo.png', '   '), 'BAD_ASSET_NAME');
-    expectStoreError(() => renameAsset(fx.root, id, 'missing.png', 'x.png'), 'ASSET_NOT_FOUND');
-    expectStoreError(() => renameAsset(fx.root, id, '../sketch.js', 'x.png'), 'BAD_ASSET_NAME');
-    assert.deepEqual(listAssets(fx.root, id).map((asset) => asset.name), ['Cover_Photo.png', 'other.png']);
+    // Same destination is a no-op.
+    const noop = renameAssetPath(fx.root, 'images/Cover_Photo.png', 'assets/images/Cover Photo.PNG');
+    assert.equal(noop.to, 'images/Cover_Photo.png');
+    assert.deepEqual(noop.referencesUpdated, []);
+    assert.equal(noop.referenceCount, 0);
+
+    // Move file into a new nested folder: parents are created automatically and references follow.
+    const moved = renameAssetPath(fx.root, 'images/Cover_Photo.png', 'gallery/covers/Hero.PNG');
+    assert.equal(moved.to, 'gallery/covers/Hero.png');
+    assert.equal(moved.kind, 'file');
+    assert.equal(moved.referenceCount, 6);
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'gallery', 'covers', 'Hero.png')), true);
+    const contentAAfterMove = fs.readFileSync(path.join(fx.root, 'sketches', idA, 'sketch.js'), 'utf8');
+    assert.ok(contentAAfterMove.includes('const b = "./assets/gallery/covers/Hero.png?v=1";'));
+    assert.ok(contentAAfterMove.includes("'myassets/images/photo.png'"));
+    assert.ok(contentAAfterMove.includes("'assets/images2/other.png'"));
+
+    // Folder rename rewrites the prefix in every sketch.
+    const folderRenamed = renameAssetPath(fx.root, 'gallery', 'My Gallery');
+    assert.equal(folderRenamed.kind, 'folder');
+    assert.equal(folderRenamed.to, 'My_Gallery');
+    assert.equal(folderRenamed.referenceCount, 6);
+    assert.ok(
+      fs
+        .readFileSync(path.join(fx.root, 'sketches', idA, 'sketch.js'), 'utf8')
+        .includes('const b = "./assets/My_Gallery/covers/Hero.png?v=1";'),
+    );
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'My_Gallery', 'covers', 'Hero.png')), true);
+    assert.equal(assetUsage(fx.root, 'images2/other.png').usedBy[0].id, idC);
+
+    // Folder usage matches `assets/images/` but not `assets/images2/`.
+    saveSketchFile(
+      fx.root,
+      idC,
+      'sketch.js',
+      "loadImage('assets/images/any.png');\nloadImage('assets/images2/other.png');\n",
+    );
+    uploadAsset(fx.root, 'images', 'any.png', Buffer.from([7]));
+    const folderUsage = assetUsage(fx.root, 'images');
+    assert.equal(folderUsage.kind, 'folder');
+    assert.equal(folderUsage.total, 2); // A's leftover 'assets/images/photo.png2' + C's any.png
+    assert.equal(folderUsage.references, 2);
+    assert.equal(folderUsage.usedBy.find((item) => item.id === idA).count, 1);
+    assert.equal(folderUsage.usedBy.find((item) => item.id === idC).count, 1); // images2 excluded
+
+    // Invalid moves and collisions leave files untouched.
+    expectStoreError(() => renameAssetPath(fx.root, 'My_Gallery', 'My_Gallery/covers/inner'), 'BAD_TARGET');
+    uploadAsset(fx.root, 'images', 'taken.png', Buffer.from([8]));
+    expectStoreError(() => renameAssetPath(fx.root, 'images/any.png', 'images/taken.png'), 'ASSET_EXISTS');
+    expectStoreError(() => renameAssetPath(fx.root, 'images/any.png', 'images/evil.html'), 'UNSUPPORTED_TYPE');
+    expectStoreError(() => renameAssetPath(fx.root, 'images/any.png', 'images/script.js'), 'USE_CODE_UPLOAD');
+    expectStoreError(() => renameAssetPath(fx.root, 'images/any.png', '../outside.png'), 'BAD_ASSET_PATH');
+    expectStoreError(() => renameAssetPath(fx.root, 'images/any.png', ''), 'BAD_ASSET_PATH');
+    expectStoreError(() => renameAssetPath(fx.root, 'images/missing.png', 'x.png'), 'ASSET_NOT_FOUND');
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'images', 'any.png')), true);
   } finally {
     fx.cleanup();
   }
@@ -282,11 +405,12 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
 
     const html = buildRuntimePreviewHtml(fx.root, id);
     const srcs = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+    assert.ok(html.includes('<base href="../../">'));
     assert.deepEqual(srcs, [
-      '../../libs/p5.min.js',
-      '../../libs/My_Class.js',
+      'libs/p5.min.js',
+      'libs/My_Class.js',
       'https://cdn.example.com/lib/Noise.js',
-      './sketch.js',
+      `sketches/${id}/sketch.js`,
     ]);
 
     removeLibrary(fx.root, 'my-class');

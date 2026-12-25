@@ -34,7 +34,7 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 2. **ローカル API は dev サーバー限定・localhost 限定**
    - `server/local-plugin.mjs` は `apply: 'serve'` の Vite プラグイン。`vite build` からは一切呼ばれない。
    - ガードを弱めない: `Host` / `Origin` / `Sec-Fetch-Site` / `remoteAddress` がループバックであること、`x-5ketch-local: 1` 必須、`/api` に CORS ヘッダを付けない。
-   - パスは必ず `resolveInside()` を通す。ID / ファイル名は `shared/validate.mjs` の正規表現で検証し、`..`・スラッシュ・NUL・symlink を拒否。`path.join` を直接使わない。
+   - パスは必ず `resolveInside()` を通す。ID / ファイル名 / アセットのフォルダ名は `shared/validate.mjs` の正規表現・サニタイザで検証し、`..`・スラッシュ・NUL・symlink を拒否。`path.join` を直接使わない。
    - 書き込みは `writeFileAtomic`、サイズ上限は `LIMITS`。新しいエンドポイントにも同じ制約を適用する。
    - `vite --host 0.0.0.0` 等で LAN 公開しない（README にも明記）。
 
@@ -46,7 +46,7 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 
 4. **プレビューは sandbox iframe で隔離**
    - iframe は `src/app/util.ts` の `createSketchFrame()` を使い、`sandbox="allow-scripts allow-downloads allow-pointer-lock"` を維持。`allow-same-origin` を足さない。
-   - 静的 GET（`/sketches/*`、`/libs/*`）だけ `Access-Control-Allow-Origin: *`（sandbox iframe のフォント/JSON 読み込みに必要）。`/api` には付けない。
+   - 静的 GET（`/assets/*`、`/sketches/*`、`/libs/*`）だけ `Access-Control-Allow-Origin: *`（sandbox iframe のフォント/JSON/画像読み込みに必要）。`/api` には付けない。
 
 5. **p5 は 1.11.x 固定・同梱**
    - `libs/p5.min.js` / `libs/p5.sound.min.js` は p5 1.11.13 パッケージ由来（devDependency `p5` を `npm run vendor:p5` でコピー）。p5 2.x は互換性がないため上げない。CDN 読み込みにしない（オフライン開発のため）。
@@ -55,8 +55,9 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 
 | パス | 責務 | 公開ビルドに含まれるか |
 |---|---|---|
-| `sketches/<id>/` | 作品データ。`sketch.json` + ルート直下 `.js`（`files` 順 = タブ順 = 実行順）+ `assets/` | `public:true` のみ（`sketch.json` は除く） |
+| `sketches/<id>/` | 作品データ。`sketch.json` + ルート直下 `.js`（`files` 順 = タブ順 = 実行順）+ `thumb.webp`（旧 per-sketch `assets/` は廃止） | `public:true` のみ（`sketch.json` は除く） |
 | `sketches/_template/sketch.js` | 新規作品の雛形（`background(0)` の最小コード。`DEFAULT_SKETCH` も同内容） | 含まれない |
+| `assets/` | **全スケッチ共有アセット**。フォルダ（例 `images/`, `fonts/`、ネスト可）とファイル。素材は公開前提 | 全ファイルを `dist/assets/` へコピー（アプリは `dist/_app/`） |
 | `libs/` | `registry.json` とライブラリ実体。p5 コアは `builtin` | 公開作品が使うローカル lib + builtin のみ `dist/libs/` |
 | `shared/` | ブラウザ/Node 共用の純粋ロジック（`licenses` / `validate` / `runtime`）。Node API・DOM 依存を持ち込まない。`renderRuntimeHtml({ thumbnailBridge })` は dev プレビュー用の撮影ブリッジを任意で注入 | バンドルされる |
 | `server/store.mjs` | fs 操作、検証、パス封じ込め、マニフェスト、実行 HTML 生成 | 含まれない |
@@ -72,14 +73,16 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 
 - **作品 ID**: `^[a-z0-9][a-z0-9-]{1,62}$`。新規は `YYYY-MM-DD-<slug>`（衝突時 `-2`）。ディレクトリ名 = ID。UI から変更不可。
 - **コードファイル名**: `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.js$`。作品ルート直下のみ（サブディレクトリ不可）。最低 1 ファイル。並び順は `sketch.json` の `files`。
-- **アセット名**: `^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$`。アップロード時 `sanitizeAssetName` で変換し、`assets/` 直下に保存。許可拡張子は `ASSET_EXTS`（`shared/validate.mjs`）。`.js` はタブ追加へ回す。アップロード後のリネームは FILES の鉛筆アイコン / 名前ダブルクリック → `renameAsset()`（`POST /api/sketches/:id/assets/:name/rename`）。新名も `sanitizeAssetName` と `ASSET_EXTS` を通し、同名は `ASSET_EXISTS`、既存ファイルは上書きしない。コード内の参照は自動更新しない。
+- **共有アセット（`assets/**`）**: ルートはリポジトリ直下の `assets/` で全スケッチ共有。フォルダ名 `^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$`（`sanitizeAssetDirName`、最大 8 階層）、ファイル名 `^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$`（`sanitizeAssetName`、拡張子は `ASSET_EXTS` のみ、`.js` はタブ追加へ）。API は `/api/assets` 系: `GET /api/assets`（`{folders, assets}`、`path` は `assets/` からの相対）、`POST /api/assets`（`x-folder` + `x-filename`、`uploadAsset(root, folder, name, buffer)`）、`POST /api/assets/folders`（`createAssetFolder`）、`POST /api/assets/rename`（`{from,to}` → `renameAssetPath` がファイル/フォルダを判定、移動先の親フォルダは自動作成、同名は `ASSET_EXISTS`）、`GET /api/assets/usage?path=`（`assetUsage`）、`DELETE /api/assets?path=`（`deleteAssetPath`、フォルダは再帰削除）。旧 per-sketch の `uploadAsset/renameAsset/deleteAsset/listAssets(root,id)` と `/api/sketches/:id/assets` は削除済み。
+- **参照書き換え / 利用スケッチ検出**: `renameAssetPath` は全スケッチのコードファイルを走査し、境界付き正規表現で `assets/<from>`（ファイルは前後境界、フォルダは `assets/<from>/` プレフィックス）を `assets/<to>` に置換してアトミック保存。`referencesUpdated: [{sketchId,file,content}]` を返すので、現在開いているスケッチは `studio.ts` の `applyAssetReferenceUpdates` でバッファ・CodeMirror・プレビューを同期する。**静的リテラルのみ**が対象（文字列連結・テンプレート補間・`libs/`・アセット内の参照は追従しない）。`assetUsage` は同じ正規表現で利用スケッチ（id/title/files/count）を返し、FILES の削除確認ダイアログに表示する。削除前に現在のスケッチは `saveAll()` で保存してから usage を取得する。`createSketch` は per-sketch `assets/` を作らない。
 - **ライブラリ ID**: `^[a-z0-9][a-z0-9-]{0,40}$`。ローカルは `src: "libs/<file>.js"`、リモートは `url: "https://..."`。p5 のみ `builtin: true` で先頭固定・削除不可。`sketch.json.libraries` に p5 は保存しない。LIB パネルは上から `LIBRARIES`（全作品共通の一覧、p5.sound などは作品ごとの **チェックボックス** で ON/OFF）、`FROM THIS SKETCH`（**現在の作品の `meta.files` だけ** をチェックボックスで表示し、チェックで `POST /api/libs/from-sketch` → `addLibraryFromSketch` / `addLocalLibrary` 登録・更新、チェック解除で確認付き `removeLibrary`）の2セクションのみ。スケッチ選択ドロップダウン、`GET /api/sketch-files`、LIB の ADD セクション（URL / `.js` アップロード UI）は廃止した（サーバー側の登録 API は残るが UI からは使わない）。登録済みライブラリは他の作品の LIB 一覧にも同じチェックボックス付きで現れる。
 - **メタデータ**: `normalizeMeta()` が唯一の正規化経路。`id` と `files` はファイル API 側が所有し、`saveSketchMeta` は `files` を無視する。boolean（`public` / `showCode`）は厳密に boolean のみ採用。tags は最大 12（各 24 文字、重複除去）。ピン留めの概念は廃止し、`pinned` などの未知フィールドは無視する。
 - **サムネイル**: ギャラリーは `sketches/<id>/thumb.webp`（600×600 WebP）だけを表示する。`saveSketchThumbnail`（WebP の RIFF/WEBP マジックを検証）/ `hasSketchThumbnail` 経由で扱い、manifest の `thumbUrl` は dev では存在する全作品、public では public 作品のみ。ビルドは public の `thumb.webp` だけを `dist/sketches/<id>/` にコピーする。
   - **現在フレーム撮影**: ローカルのビューア / エディタで `Mod+Alt+T`（エディタは `META` の `THUMBNAIL` 行右側のカメラアイコンボタン、コマンドパレットも可。ビューアはショートカットのみ。ヘッダーに撮影ボタンは置かない）。`buildRuntimePreviewHtml` が `thumbnailBridge: true` で注入する iframe 内スクリプトが、最新の canvas を中央正方形 600×600 WebP に変換し `postMessage`（`5ketch:thumbnail`）で返す。親の `captureAndSaveThumbnail` → `POST /api/sketches/:id/thumbnail` → `saveSketchThumbnail`。親の keydown が届かない iframe フォーカス時は iframe 側が `5ketch:capture-shortcut` を親へ送る。WebGL は p5 の `registerMethod('post')` で描画直後に読む。公開 `index.html` は bridge なしで、`verify-dist` が `5ketch:capture-thumbnail` を禁止マーカーとして検査する。
   - `scripts/capture-thumbnails.mjs`（`npm run thumbnails`）は Playwright で 600×600 ビューポートを再描画して一括撮影する別経路。
 - **ライセンス**: `shared/licenses.mjs` の ID のみ（`CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, `CC-BY-NC-4.0`, `MIT`, `ARR`）。追加時は同ファイルに `id / short / name / url` を追加。
-- **実行順**: `p5（builtin） → ON のライブラリ（registry 順） → コードタブ（files 順）`。`shared/runtime.mjs` の `runtimeLibs` / `renderRuntimeHtml` が唯一の生成元。dev は `sketches/<id>/__preview.html`、本番は `sketches/<id>/index.html`（どちらも `../../libs/<file>` と `./<tab>.js` を参照）。
+- **実行順 / パス解決**: `p5（builtin） → ON のライブラリ（registry 順） → コードタブ（files 順）`。`shared/runtime.mjs` の `runtimeLibs` / `renderRuntimeHtml` が唯一の生成元。dev は `sketches/<id>/__preview.html`、本番は `sketches/<id>/index.html`。どちらも `<base href="../../">` を持ち、スクリプトは `libs/<file>`・`sketches/<id>/<tab>.js`（サイトルート相対）を読み込む。これにより作品コード内の `assets/images/foo.png` が dev では `/assets/...`、GitHub Pages では `/<repo>/assets/...` に解決される。
+- **公開ビルド**: Vite の `build.assetsDir: '_app'` によりアプリのバンドルは `dist/_app/`。`dist/assets/` は共有アセット専用で、`build-static.mjs` が `assets/**` を全コピーする（素材は公開前提）。`verify-dist` は公開 runtime の `<base>`・スクリプト順（`libs/p5.min.js` 先頭）・`dist/assets` の過不足・`dist/_app` の禁止マーカーを検査する。
 - **classic script 前提**: 作品コードは import/export なしのグローバル共有。ES module にはしない。
 - **ライブラリのリモート URL**: http(s) のみ、credentials 含む URL は拒否。ビルド時はコピーせず URL のまま。
 
@@ -126,7 +129,7 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 npm run check   # tsc --noEmit + node --test（validate / store / plugin / gallery-boids のテスト）
 npm run thumbnails             # 全作品の thumb.webp を撮影（要 npx playwright install chromium）
 npm run thumbnails -- --missing
-npm run build   # build-static + verify-dist まで通ること
+npm run build   # build-static（共有 assets コピー含む）+ verify-dist まで通ること
 ```
 
 - パス検証・新 API・ビルドフィルタを触ったら `tests/` にテストを追加（fixture は `makeFixture()` の一時ディレクトリを使い、実リポジトリの `sketches/` を汚さない）。

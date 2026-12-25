@@ -3,8 +3,9 @@ import path from 'node:path';
 import { DEFAULT_LICENSE } from '../shared/licenses.mjs';
 import { manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
 import {
-  ASSET_EXTS,
-  isAssetName,
+  ASSET_DEPTH_MAX,
+  isAllowedAssetName,
+  isAssetDirName,
   isCodeFileName,
   isHttpUrl,
   isJsFileName,
@@ -15,6 +16,8 @@ import {
   makeSketchId,
   normalizeMeta,
   normalizeRegistry,
+  parseAssetRelPath,
+  sanitizeAssetDirName,
   sanitizeAssetName,
   sanitizeLibFileName,
   sanitizeLibraryId,
@@ -221,7 +224,7 @@ export function getSketchDetail(root, id) {
       files[name] = '';
     }
   }
-  return { meta, files, assets: listAssets(root, id) };
+  return { meta, files };
 }
 
 /**
@@ -235,7 +238,6 @@ export function createSketch(root, { title = '', date = new Date() } = {}) {
   fs.mkdirSync(sketchesDir, { recursive: true });
   const dir = resolveInside(root, 'sketches', id);
   fs.mkdirSync(dir);
-  fs.mkdirSync(resolveInside(root, 'sketches', id, 'assets'));
 
   let template = DEFAULT_SKETCH;
   try {
@@ -416,100 +418,343 @@ export function saveSketchThumbnail(root, id, buffer) {
   return { path: `sketches/${id}/thumb.webp`, size: buffer.length };
 }
 
-/** @param {string} root @param {string} id */
-export function listAssets(root, id) {
-  const dir = resolveInside(root, 'sketches', id, 'assets');
-  if (!fs.existsSync(dir)) return [];
+/* ------------------------------------------------------------------ *
+ * Shared assets (assets/**) — one library for every sketch
+ * ------------------------------------------------------------------ */
+
+/**
+ * Collect every valid folder/file under the shared assets root.
+ * @param {string} root
+ * @returns {{ folders: string[], assets: Array<{ name: string, path: string, size: number }> }}
+ */
+export function listAssetLibrary(root) {
+  const rootDir = resolveInside(root, 'assets');
+  /** @type {string[]} */
+  const folders = [];
+  /** @type {Array<{ name: string, path: string, size: number }>} */
   const assets = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isFile() || !isAssetName(entry.name)) continue;
-    try {
-      const stat = fs.lstatSync(resolveInside(root, 'sketches', id, 'assets', entry.name));
-      if (stat.isFile()) assets.push({ name: entry.name, path: `assets/${entry.name}`, size: stat.size });
-    } catch {
-      // ignore disappearing entries
+  if (!fs.existsSync(rootDir)) return { folders, assets };
+
+  /** @param {string} dir @param {string} relDir */
+  function walk(dir, relDir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (!isAssetDirName(entry.name) || rel.split('/').length > ASSET_DEPTH_MAX - 1) continue;
+        folders.push(rel);
+        try {
+          walk(resolveInside(root, 'assets', ...rel.split('/')), rel);
+        } catch {
+          // ignore directories that vanished or are invalid
+        }
+        continue;
+      }
+      if (!entry.isFile() || !isAllowedAssetName(entry.name)) continue;
+      try {
+        const stat = fs.lstatSync(resolveInside(root, 'assets', ...rel.split('/')));
+        if (stat.isFile()) assets.push({ name: entry.name, path: rel, size: stat.size });
+      } catch {
+        // ignore disappearing entries
+      }
     }
   }
-  return assets.sort((a, b) => a.name.localeCompare(b.name));
+
+  walk(rootDir, '');
+  folders.sort((a, b) => a.localeCompare(b));
+  assets.sort((a, b) => a.path.localeCompare(b.path));
+  return { folders, assets };
 }
 
 /**
+ * Normalize a folder path input into sanitized directory segments.
+ * @param {unknown} input
+ * @returns {string[]}
+ */
+function normalizeAssetFolderInput(input) {
+  if (input === undefined || input === null) return [];
+  if (typeof input !== 'string') throw new StoreError(400, 'BAD_ASSET_PATH', 'Invalid folder path');
+  let value = input.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (value.startsWith('assets/')) value = value.slice('assets/'.length);
+  value = value.replace(/\/+$/, '');
+  if (!value) return [];
+  const parts = value.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..')) {
+    throw new StoreError(400, 'BAD_ASSET_PATH', 'Invalid folder path');
+  }
+  if (parts.length > ASSET_DEPTH_MAX - 1) throw new StoreError(400, 'BAD_ASSET_PATH', 'Folder path is too deep');
+  return parts.map((part) => sanitizeAssetDirName(part));
+}
+
+/**
+ * Upload into the shared library (optionally inside a folder path).
  * @param {string} root
- * @param {string} id
+ * @param {string} folderInput  relative folder under assets/ ('' = root)
  * @param {string} originalName
  * @param {Buffer} buffer
  */
-export function uploadAsset(root, id, originalName, buffer) {
-  readSketchMeta(root, id); // sketch must exist
+export function uploadAsset(root, folderInput, originalName, buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new StoreError(400, 'EMPTY_FILE', 'Empty upload');
   if (buffer.length > LIMITS.assetBytes) throw new StoreError(413, 'TOO_LARGE', 'Asset is too large');
+  const folder = normalizeAssetFolderInput(folderInput);
   const safeName = sanitizeAssetName(originalName);
   if (isJsFileName(safeName)) throw new StoreError(415, 'USE_CODE_UPLOAD', 'JS files are added as code tabs');
   const ext = path.extname(safeName).toLowerCase();
-  if (!isAssetName(safeName) || !ASSET_EXTS.includes(ext)) {
+  if (!isAllowedAssetName(safeName)) {
     throw new StoreError(415, 'UNSUPPORTED_TYPE', `Unsupported asset type: ${ext || safeName}`);
   }
-  const assetsDir = resolveInside(root, 'sketches', id, 'assets');
-  fs.mkdirSync(assetsDir, { recursive: true });
+  const dir = resolveInside(root, 'assets', ...folder);
+  fs.mkdirSync(dir, { recursive: true });
   let finalName = safeName;
   let n = 2;
-  while (fs.existsSync(resolveInside(root, 'sketches', id, 'assets', finalName))) {
+  while (fs.existsSync(resolveInside(root, 'assets', ...folder, finalName))) {
     const stem = safeName.slice(0, safeName.length - ext.length).slice(0, 74);
     finalName = `${stem}-${n}${ext}`;
     n += 1;
   }
-  writeFileAtomic(resolveInside(root, 'sketches', id, 'assets', finalName), buffer);
-  return { name: finalName, path: `assets/${finalName}`, size: buffer.length };
+  writeFileAtomic(resolveInside(root, 'assets', ...folder, finalName), buffer);
+  return { name: finalName, path: [...folder, finalName].join('/'), size: buffer.length };
 }
 
 /**
- * Rename an asset in place. The new name is sanitized like an upload;
- * existing files are never overwritten and the extension must stay supported.
+ * Create a folder (and missing parents) under the shared assets root.
  * @param {string} root
- * @param {string} id
- * @param {string} name
- * @param {string} nextName
+ * @param {unknown} rawPath
  */
-export function renameAsset(root, id, name, nextName) {
-  readSketchMeta(root, id);
-  if (!isAssetName(name)) throw new StoreError(400, 'BAD_ASSET_NAME', 'Invalid asset name');
-  if (typeof nextName !== 'string' || !nextName.trim()) {
-    throw new StoreError(400, 'BAD_ASSET_NAME', 'Invalid asset name');
-  }
-  const safeName = sanitizeAssetName(nextName);
-  if (isJsFileName(safeName)) throw new StoreError(415, 'USE_CODE_UPLOAD', 'JS files are added as code tabs');
-  const ext = path.extname(safeName).toLowerCase();
-  if (!isAssetName(safeName) || !ASSET_EXTS.includes(ext)) {
-    throw new StoreError(415, 'UNSUPPORTED_TYPE', `Unsupported asset type: ${ext || safeName}`);
-  }
-  const source = resolveInside(root, 'sketches', id, 'assets', name);
-  let stat;
+export function createAssetFolder(root, rawPath) {
+  const folder = normalizeAssetFolderInput(rawPath);
+  if (folder.length === 0) throw new StoreError(400, 'BAD_ASSET_PATH', 'Folder path is required');
+  const target = resolveInside(root, 'assets', ...folder);
+  if (fs.existsSync(target)) throw new StoreError(409, 'FOLDER_EXISTS', `Folder already exists: ${folder.join('/')}`);
   try {
-    stat = fs.lstatSync(source);
+    fs.mkdirSync(target, { recursive: true });
   } catch {
-    throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${name}`);
+    throw new StoreError(409, 'PATH_CONFLICT', 'Cannot create folder at that path');
   }
-  if (!stat.isFile()) throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${name}`);
-  if (safeName === name) return { name, path: `assets/${name}`, size: stat.size };
-  const target = resolveInside(root, 'sketches', id, 'assets', safeName);
-  if (fs.existsSync(target)) throw new StoreError(409, 'ASSET_EXISTS', `Asset already exists: ${safeName}`);
-  fs.renameSync(source, target);
-  return { name: safeName, path: `assets/${safeName}`, size: stat.size };
+  return { path: folder.join('/') };
 }
 
-/** @param {string} root @param {string} id @param {string} name */
-export function deleteAsset(root, id, name) {
-  readSketchMeta(root, id);
-  if (!isAssetName(name)) throw new StoreError(400, 'BAD_ASSET_NAME', 'Invalid asset name');
-  const file = resolveInside(root, 'sketches', id, 'assets', name);
+/**
+ * Locate an existing asset or folder strictly inside the shared assets root.
+ * @param {string} root
+ * @param {unknown} rawPath
+ */
+function existingAssetSource(root, rawPath) {
+  const segments = parseAssetRelPath(typeof rawPath === 'string' ? rawPath : '');
+  if (!segments) throw new StoreError(400, 'BAD_ASSET_PATH', 'Invalid asset path');
+  if (segments.slice(0, -1).some((segment) => !isAssetDirName(segment))) {
+    throw new StoreError(400, 'BAD_ASSET_PATH', 'Invalid asset path');
+  }
+  const last = segments[segments.length - 1];
+  if (!isAllowedAssetName(last) && !isAssetDirName(last)) {
+    throw new StoreError(400, 'BAD_ASSET_PATH', 'Invalid asset path');
+  }
+  const disk = resolveInside(root, 'assets', ...segments);
   let stat;
   try {
-    stat = fs.lstatSync(file);
+    stat = fs.lstatSync(disk);
   } catch {
-    throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${name}`);
+    throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${segments.join('/')}`);
   }
-  if (!stat.isFile()) throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${name}`);
-  fs.unlinkSync(file);
+  const rel = segments.join('/');
+  if (stat.isDirectory()) {
+    if (!isAssetDirName(last)) throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${rel}`);
+    return { rel, disk, kind: 'folder', stat };
+  }
+  if (stat.isFile() && isAllowedAssetName(last)) {
+    return { rel, disk, kind: 'file', stat };
+  }
+  throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${rel}`);
+}
+
+/**
+ * Normalize a destination path for a rename/move.
+ * @param {unknown} input
+ * @param {'file' | 'folder'} kind
+ */
+function normalizeAssetTarget(input, kind) {
+  if (typeof input !== 'string' || !input.trim()) {
+    throw new StoreError(400, 'BAD_ASSET_PATH', 'Destination path is required');
+  }
+  let value = input.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (value.startsWith('assets/')) value = value.slice('assets/'.length);
+  value = value.replace(/\/+$/, '');
+  if (!value) throw new StoreError(400, 'BAD_ASSET_PATH', 'Destination path is required');
+  const parts = value.split('/');
+  if (parts.length > ASSET_DEPTH_MAX || parts.some((part) => !part || part === '.' || part === '..')) {
+    throw new StoreError(400, 'BAD_ASSET_PATH', 'Invalid destination path');
+  }
+  if (kind === 'file') {
+    const folder = parts.slice(0, -1).map((part) => sanitizeAssetDirName(part));
+    const safeName = sanitizeAssetName(parts[parts.length - 1]);
+    if (isJsFileName(safeName)) throw new StoreError(415, 'USE_CODE_UPLOAD', 'JS files are added as code tabs');
+    const ext = path.extname(safeName).toLowerCase();
+    if (!isAllowedAssetName(safeName)) {
+      throw new StoreError(415, 'UNSUPPORTED_TYPE', `Unsupported asset type: ${ext || safeName}`);
+    }
+    return [...folder, safeName];
+  }
+  if (parts.length > ASSET_DEPTH_MAX - 1) throw new StoreError(400, 'BAD_ASSET_PATH', 'Folder path is too deep');
+  return parts.map((part) => sanitizeAssetDirName(part));
+}
+
+/** @param {string} value */
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Reference matcher for `assets/<relPath>`. Folder paths match the trailing
+ * slash so every asset beneath the folder is matched.
+ * @param {string} relPath
+ * @param {'file' | 'folder'} kind
+ */
+function assetRefRegex(relPath, kind) {
+  const escaped = escapeRegExp(`assets/${relPath}`);
+  if (kind === 'folder') return new RegExp(`(?<![A-Za-z0-9_-])${escaped}/`, 'g');
+  return new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_./-])`, 'g');
+}
+
+/**
+ * Rewrite asset path references in every sketch code file (static string
+ * references only; dynamic concatenation is not tracked).
+ * @param {string} root
+ * @param {string} fromRel
+ * @param {string} toRel
+ * @param {'file' | 'folder'} kind
+ */
+function rewriteAssetReferences(root, fromRel, toRel, kind) {
+  const regex = assetRefRegex(fromRel, kind);
+  const replacement = kind === 'folder' ? `assets/${toRel}/` : `assets/${toRel}`;
+  /** @type {Array<{ sketchId: string, file: string, content: string }>} */
+  const filesUpdated = [];
+  let referenceCount = 0;
+
+  for (const sketchId of listSketchIds(root)) {
+    let meta;
+    try {
+      meta = readSketchMeta(root, sketchId);
+    } catch {
+      continue;
+    }
+    for (const file of meta.files) {
+      if (!isCodeFileName(file)) continue;
+      const filePath = resolveInside(root, 'sketches', sketchId, file);
+      let content;
+      try {
+        if (!fs.lstatSync(filePath).isFile()) continue;
+        content = fs.readFileSync(filePath, 'utf8');
+      } catch {
+        continue;
+      }
+      regex.lastIndex = 0;
+      const matches = content.match(regex);
+      if (!matches) continue;
+      regex.lastIndex = 0;
+      const updated = content.replace(regex, () => replacement);
+      if (updated === content) continue;
+      writeFileAtomic(filePath, updated);
+      referenceCount += matches.length;
+      filesUpdated.push({ sketchId, file, content: updated });
+    }
+  }
+  return { filesUpdated, referenceCount };
+}
+
+/**
+ * Rename or move a shared asset or folder. References like `assets/old/...`
+ * in all sketch code files are rewritten to the new path.
+ * @param {string} root
+ * @param {unknown} fromInput
+ * @param {unknown} toInput
+ */
+export function renameAssetPath(root, fromInput, toInput) {
+  const source = existingAssetSource(root, fromInput);
+  const targetSegments = normalizeAssetTarget(toInput, source.kind);
+  const to = targetSegments.join('/');
+  if (to === source.rel) {
+    return { from: source.rel, to, kind: source.kind, referencesUpdated: [], referenceCount: 0 };
+  }
+  if (source.kind === 'folder' && to.startsWith(`${source.rel}/`)) {
+    throw new StoreError(400, 'BAD_TARGET', 'Cannot move a folder into itself');
+  }
+  const targetDisk = resolveInside(root, 'assets', ...targetSegments);
+  if (fs.existsSync(targetDisk)) throw new StoreError(409, 'ASSET_EXISTS', `Destination already exists: ${to}`);
+  try {
+    fs.mkdirSync(path.dirname(targetDisk), { recursive: true });
+    fs.renameSync(source.disk, targetDisk);
+  } catch (error) {
+    const code = error && /** @type {NodeJS.ErrnoException} */ (error).code;
+    if (code === 'ENOTDIR' || code === 'EEXIST' || code === 'ENOTEMPTY' || code === 'EISDIR') {
+      throw new StoreError(409, 'PATH_CONFLICT', 'Cannot move to that path');
+    }
+    throw error;
+  }
+  const { filesUpdated, referenceCount } = rewriteAssetReferences(root, source.rel, to, source.kind);
+  return {
+    from: source.rel,
+    to,
+    kind: source.kind,
+    referencesUpdated: filesUpdated,
+    referenceCount,
+  };
+}
+
+/**
+ * Which sketches reference an asset or any asset under a folder (static code paths)?
+ * @param {string} root
+ * @param {unknown} rawPath
+ */
+export function assetUsage(root, rawPath) {
+  const source = existingAssetSource(root, rawPath);
+  const regex = assetRefRegex(source.rel, source.kind);
+  /** @type {Array<{ id: string, title: string, files: string[], count: number }>} */
+  const usedBy = [];
+  let references = 0;
+
+  for (const sketchId of listSketchIds(root)) {
+    let meta;
+    try {
+      meta = readSketchMeta(root, sketchId);
+    } catch {
+      continue;
+    }
+    /** @type {string[]} */
+    const files = [];
+    let count = 0;
+    for (const file of meta.files) {
+      if (!isCodeFileName(file)) continue;
+      try {
+        const filePath = resolveInside(root, 'sketches', sketchId, file);
+        if (!fs.lstatSync(filePath).isFile()) continue;
+        const content = fs.readFileSync(filePath, 'utf8');
+        regex.lastIndex = 0;
+        const matches = content.match(regex);
+        if (!matches) continue;
+        files.push(file);
+        count += matches.length;
+      } catch {
+        // ignore unreadable files
+      }
+    }
+    if (count > 0) {
+      usedBy.push({ id: sketchId, title: meta.title, files, count });
+      references += count;
+    }
+  }
+  return { path: source.rel, kind: source.kind, usedBy, total: usedBy.length, references };
+}
+
+/**
+ * Delete a shared asset or folder (recursive). Usage warnings are UI-side.
+ * @param {string} root
+ * @param {unknown} rawPath
+ */
+export function deleteAssetPath(root, rawPath) {
+  const source = existingAssetSource(root, rawPath);
+  if (source.kind === 'folder') fs.rmSync(source.disk, { recursive: true, force: false });
+  else fs.unlinkSync(source.disk);
+  return { path: source.rel, kind: source.kind };
 }
 
 /**
@@ -650,5 +895,5 @@ export function buildRuntimePreviewHtml(root, id) {
   const meta = readSketchMeta(root, id);
   const registry = readRegistry(root);
   const libs = runtimeLibs(registry, meta.libraries);
-  return renderRuntimeHtml({ title: meta.title, libraries: libs, files: meta.files, thumbnailBridge: true });
+  return renderRuntimeHtml({ id, title: meta.title, libraries: libs, files: meta.files, thumbnailBridge: true });
 }

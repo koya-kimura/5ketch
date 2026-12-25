@@ -67,9 +67,10 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     const previewRes = await fetch(`${base}/sketches/${id}/__preview.html`);
     assert.equal(previewRes.status, 200);
     const previewHtml = await previewRes.text();
+    assert.match(previewHtml, /<base href="\.\.\/\.\.\/">/);
     assert.match(previewHtml, /libs\/p5\.min\.js/);
     assert.ok(previewHtml.indexOf('p5.min.js') < previewHtml.indexOf('easing.js'));
-    assert.ok(previewHtml.indexOf('easing.js') < previewHtml.indexOf('./sketch.js'));
+    assert.ok(previewHtml.indexOf('easing.js') < previewHtml.indexOf(`sketches/${id}/sketch.js`));
     assert.match(previewHtml, /5ketch:capture-thumbnail/);
 
     const thumbRes = await fetch(`${base}/sketches/${id}/thumb.webp`);
@@ -124,7 +125,10 @@ test('local middleware: API needs local header, read-only routes behave, editor 
       `/libs/p5.LICENSE.txt`,
       `/sketches/_template/sketch.js`,
       `/sketches/${id}`,
+      `/sketches/${id}/assets/file.png`,
       `/libs`,
+      `/assets`,
+      `/assets/sketch.json`,
     ]) {
       const res = await fetch(`${base}${blocked}`);
       assert.ok([400, 404].includes(res.status), `${blocked} -> ${res.status}`);
@@ -132,7 +136,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     // Raw request (fetch/URL normalizes dot segments before sending)
     const rawStatus = await new Promise((resolve, reject) => {
       const req = http.request(
-        { host: '127.0.0.1', port, path: `/sketches/${id}/assets/..%2f..%2fsketch.json`, method: 'GET' },
+        { host: '127.0.0.1', port, path: '/assets/images/..%2f..%2fsketch.json', method: 'GET' },
         (res) => {
           res.resume();
           res.on('end', () => resolve(res.statusCode));
@@ -208,53 +212,132 @@ test('local middleware: API needs local header, read-only routes behave, editor 
       409, // last file
     );
 
-    // assets (raw body + encoded filename)
-    const assetRes = await fetch(`${base}/api/sketches/${newId}/assets`, {
+    // shared assets API (folders + files shared across every sketch)
+    const assetUploadRes = await fetch(`${base}/api/assets`, {
       method: 'POST',
       headers: {
         ...localHeaders,
         'content-type': 'application/octet-stream',
         'x-filename': encodeURIComponent('背景 画像.PNG'),
+        'x-folder': encodeURIComponent('images'),
       },
       body: new Uint8Array([137, 80, 78, 71]),
     });
-    assert.equal(assetRes.status, 201);
-    assert.equal((await assetRes.json()).name, 'file.png');
+    assert.equal(assetUploadRes.status, 201);
+    assert.deepEqual(await assetUploadRes.json(), { name: 'file.png', path: 'images/file.png', size: 4 });
 
-    const assetRenameRes = await fetch(`${base}/api/sketches/${newId}/assets/file.png/rename`, {
+    const folderRes = await fetch(`${base}/api/assets/folders`, {
       method: 'POST',
       headers: { ...localHeaders, 'content-type': 'application/json' },
-      body: JSON.stringify({ to: 'Cover Art.png' }),
+      body: JSON.stringify({ path: 'fonts/ui' }),
+    });
+    assert.equal(folderRes.status, 201);
+    assert.deepEqual(await folderRes.json(), { path: 'fonts/ui' });
+
+    const photoAdd = await fetch(`${base}/api/sketches/${newId}/files`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'photo.js',
+        content: "// assets/images/file.png\nloadImage('assets/images/file.png');\n",
+      }),
+    });
+    assert.equal(photoAdd.status, 201);
+
+    const assetLibRes = await fetch(`${base}/api/assets`, { headers: localHeaders });
+    assert.equal(assetLibRes.status, 200);
+    assert.deepEqual(await assetLibRes.json(), {
+      folders: ['fonts', 'fonts/ui', 'images'],
+      assets: [{ name: 'file.png', path: 'images/file.png', size: 4 }],
+    });
+
+    const sharedAssetRes = await fetch(`${base}/assets/images/file.png`);
+    assert.equal(sharedAssetRes.status, 200);
+    assert.equal(sharedAssetRes.headers.get('access-control-allow-origin'), '*');
+    assert.equal(sharedAssetRes.headers.get('content-type'), 'image/png');
+    assert.deepEqual([...new Uint8Array(await sharedAssetRes.arrayBuffer())], [137, 80, 78, 71]);
+
+    const usageRes = await fetch(`${base}/api/assets/usage?path=${encodeURIComponent('images/file.png')}`, {
+      headers: localHeaders,
+    });
+    assert.equal(usageRes.status, 200);
+    const usageBefore = await usageRes.json();
+    assert.equal(usageBefore.total, 1);
+    assert.equal(usageBefore.references, 2);
+    assert.deepEqual(usageBefore.usedBy, [
+      { id: newId, title: 'New API Sketch', files: ['photo.js'], count: 2 },
+    ]);
+
+    const assetRenameRes = await fetch(`${base}/api/assets/rename`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: 'images/file.png', to: 'fonts/Cover Art.PNG' }),
     });
     assert.equal(assetRenameRes.status, 200);
-    assert.deepEqual(await assetRenameRes.json(), {
-      name: 'Cover_Art.png',
-      path: 'assets/Cover_Art.png',
-      size: 4,
-    });
-    assert.equal(fs.existsSync(path.join(fx.root, 'sketches', newId, 'assets', 'file.png')), false);
-    assert.equal(fs.existsSync(path.join(fx.root, 'sketches', newId, 'assets', 'Cover_Art.png')), true);
+    const renamedAsset = await assetRenameRes.json();
+    assert.equal(renamedAsset.from, 'images/file.png');
+    assert.equal(renamedAsset.to, 'fonts/Cover_Art.png');
+    assert.equal(renamedAsset.kind, 'file');
+    assert.equal(renamedAsset.referenceCount, 2);
+    assert.deepEqual(renamedAsset.referencesUpdated, [
+      {
+        sketchId: newId,
+        file: 'photo.js',
+        content: "// assets/fonts/Cover_Art.png\nloadImage('assets/fonts/Cover_Art.png');\n",
+      },
+    ]);
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'images', 'file.png')), false);
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'fonts', 'Cover_Art.png')), true);
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'sketches', newId, 'photo.js'), 'utf8'),
+      "// assets/fonts/Cover_Art.png\nloadImage('assets/fonts/Cover_Art.png');\n",
+    );
+    assert.equal((await fetch(`${base}/assets/images/file.png`)).status, 404);
+    const movedAssetRes = await fetch(`${base}/assets/fonts/Cover_Art.png`);
+    assert.equal(movedAssetRes.status, 200);
+    assert.equal(movedAssetRes.headers.get('cache-control'), 'no-store');
 
-    const assetRenameSame = await fetch(`${base}/api/sketches/${newId}/assets/Cover_Art.png/rename`, {
+    const assetRenameSame = await fetch(`${base}/api/assets/rename`, {
       method: 'POST',
       headers: { ...localHeaders, 'content-type': 'application/json' },
-      body: JSON.stringify({ to: 'Cover Art.png' }),
+      body: JSON.stringify({ from: 'fonts/Cover_Art.png', to: 'fonts/Cover Art.PNG' }),
     });
     assert.equal(assetRenameSame.status, 200);
+    assert.equal((await assetRenameSame.json()).referenceCount, 0);
 
-    const assetRenameUnsafe = await fetch(`${base}/api/sketches/${newId}/assets/Cover_Art.png/rename`, {
+    const assetRenameUnsafe = await fetch(`${base}/api/assets/rename`, {
       method: 'POST',
       headers: { ...localHeaders, 'content-type': 'application/json' },
-      body: JSON.stringify({ to: 'script.js' }),
+      body: JSON.stringify({ from: 'fonts/Cover_Art.png', to: 'evil.js' }),
     });
     assert.equal(assetRenameUnsafe.status, 415);
 
-    const assetRenameMissing = await fetch(`${base}/api/sketches/${newId}/assets/missing.png/rename`, {
+    const assetRenameMissing = await fetch(`${base}/api/assets/rename`, {
       method: 'POST',
       headers: { ...localHeaders, 'content-type': 'application/json' },
-      body: JSON.stringify({ to: 'x.png' }),
+      body: JSON.stringify({ from: 'fonts/missing.png', to: 'x.png' }),
     });
     assert.equal(assetRenameMissing.status, 404);
+
+    const delAssetRes = await fetch(`${base}/api/assets?path=${encodeURIComponent('fonts/Cover_Art.png')}`, {
+      method: 'DELETE',
+      headers: localHeaders,
+    });
+    assert.equal(delAssetRes.status, 200);
+    assert.deepEqual(await delAssetRes.json(), { ok: true, path: 'fonts/Cover_Art.png', kind: 'file' });
+    assert.equal((await fetch(`${base}/assets/fonts/Cover_Art.png`)).status, 404);
+
+    const delFolderRes = await fetch(`${base}/api/assets?path=fonts`, { method: 'DELETE', headers: localHeaders });
+    assert.equal(delFolderRes.status, 200);
+    assert.deepEqual(await delFolderRes.json(), { ok: true, path: 'fonts', kind: 'folder' });
+    assert.equal(fs.existsSync(path.join(fx.root, 'assets', 'fonts')), false);
+
+    const delPhotoFile = await fetch(`${base}/api/sketches/${newId}/files/photo.js`, {
+      method: 'DELETE',
+      headers: localHeaders,
+    });
+    assert.equal(delPhotoFile.status, 200);
+    assert.deepEqual((await delPhotoFile.json()).meta.files, ['artist.js']);
 
     // traversal via API is rejected
     const badSave = await fetch(`${base}/api/sketches/${newId}/files/..%2Fsketch.js`, {

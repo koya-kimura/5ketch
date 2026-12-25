@@ -6,8 +6,14 @@ import {
   isLibId,
   isLibFileName,
   isAssetName,
+  isAssetDirName,
+  isAllowedAssetName,
   isDateString,
   sanitizeAssetName,
+  sanitizeAssetDirName,
+  parseAssetRelPath,
+  assetParent,
+  assetBaseName,
   sanitizeCodeFileName,
   sanitizeLibFileName,
   sanitizeLibraryId,
@@ -50,6 +56,28 @@ test('id and file name validators reject traversal and malformed names', () => {
   assert.equal(isAssetName('photo_1.png'), true);
   assert.equal(isAssetName('../photo.png'), false);
   assert.equal(isAssetName('photo 1.png'), false);
+  assert.equal(isAssetDirName('images'), true);
+  assert.equal(isAssetDirName('my_fonts-2'), true);
+  assert.equal(isAssetDirName('My Images'), false);
+  assert.equal(isAssetDirName('img.v2'), false);
+  assert.equal(isAssetDirName('../x'), false);
+  assert.equal(isAssetDirName('a/b'), false);
+  assert.equal(isAssetDirName(''), false);
+  assert.equal(isAllowedAssetName('photo.png'), true);
+  assert.equal(isAllowedAssetName('font.woff2'), true);
+  assert.equal(isAllowedAssetName('notes.html'), false);
+  assert.equal(isAllowedAssetName('script.js'), false);
+  assert.equal(isAllowedAssetName('noext'), false);
+
+  assert.deepEqual(parseAssetRelPath('assets/images/foo.png'), ['images', 'foo.png']);
+  assert.deepEqual(parseAssetRelPath('images\\ui\\arrow.svg'), ['images', 'ui', 'arrow.svg']);
+  assert.deepEqual(parseAssetRelPath('/assets/fonts/a.ttf'), ['fonts', 'a.ttf']);
+  for (const bad of ['', '../x.png', 'assets/../x.png', 'images//a.png', 'images/./a.png', 'images/a b.png', 'a/'.repeat(9) + 'b.png']) {
+    assert.equal(parseAssetRelPath(bad), null, bad);
+  }
+  assert.equal(assetParent('images/ui/a.png'), 'images/ui');
+  assert.equal(assetParent('a.png'), '');
+  assert.equal(assetBaseName('images/ui/a.png'), 'a.png');
 });
 
 test('asset / code / library names are sanitized into URL-safe names', () => {
@@ -57,6 +85,10 @@ test('asset / code / library names are sanitized into URL-safe names', () => {
   assert.equal(sanitizeAssetName('../../etc/passwd'), 'passwd');
   assert.equal(sanitizeAssetName('photos/背景 画像.JPG'), 'file.jpg');
   assert.equal(sanitizeAssetName('a\\b\\noise map.webp'), 'noise_map.webp');
+  assert.equal(sanitizeAssetDirName('My Images'), 'My_Images');
+  assert.equal(sanitizeAssetDirName('../x'), 'x');
+  assert.equal(sanitizeAssetDirName('日本語'), 'folder');
+  assert.equal(sanitizeAssetDirName('images.v2'), 'images_v2');
   assert.equal(sanitizeCodeFileName('My Class.js'), 'My_Class.js');
   assert.equal(sanitizeCodeFileName('data.json.js'), 'data_json.js');
   assert.equal(sanitizeCodeFileName('noext'), 'noext.js');
@@ -150,21 +182,23 @@ test('runtime keeps p5 -> enabled libs -> tabs order and escapes attributes', ()
   const libs = runtimeLibs(registry, ['remote', 'easing']); // intentionally not in registry order
   assert.deepEqual(
     libs.map((lib) => lib.src),
-    ['../../libs/p5.min.js', '../../libs/easing.js', 'https://example.com/lib.js?a=1&b=2'],
+    ['libs/p5.min.js', 'libs/easing.js', 'https://example.com/lib.js?a=1&b=2'],
   );
   const html = renderRuntimeHtml({
+    id: '2026-12-24-test',
     title: '<My "Sketch">',
     libraries: libs,
     files: ['sketch.js', 'helper.js'],
   });
+  assert.equal(html.includes('<base href="../../">'), true);
   assert.equal(html.includes('<title>&lt;My &quot;Sketch&quot;&gt;</title>'), true);
   assert.equal(html.includes('src="https://example.com/lib.js?a=1&amp;b=2"'), true);
   const order = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
   assert.deepEqual(order, [
-    '../../libs/p5.min.js',
-    '../../libs/easing.js',
+    'libs/p5.min.js',
+    'libs/easing.js',
     'https://example.com/lib.js?a=1&amp;b=2',
-    './sketch.js',
-    './helper.js',
+    'sketches/2026-12-24-test/sketch.js',
+    'sketches/2026-12-24-test/helper.js',
   ]);
 });

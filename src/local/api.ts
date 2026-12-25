@@ -1,5 +1,8 @@
 import type {
   AssetInfo,
+  AssetLibrary,
+  AssetRenameResult,
+  AssetUsage,
   LibraryEntry,
   Registry,
   SketchDetail,
@@ -108,24 +111,38 @@ export const api = {
     return request<{ meta: SketchMeta }>('DELETE', `/api/sketches/${enc(id)}/files/${enc(name)}`);
   },
 
-  uploadAsset(id: string, file: File): Promise<AssetInfo> {
-    return request<AssetInfo>('POST', `/api/sketches/${enc(id)}/assets`, {
+  listAssets(): Promise<AssetLibrary> {
+    return request<AssetLibrary>('GET', '/api/assets');
+  },
+
+  uploadAsset(folder: string, file: File): Promise<AssetInfo> {
+    return request<AssetInfo>('POST', '/api/assets', {
       body: file,
       headers: {
         'Content-Type': 'application/octet-stream',
         'x-filename': enc(file.name),
+        'x-folder': enc(folder),
       },
     });
   },
 
-  renameAsset(id: string, name: string, to: string): Promise<AssetInfo> {
-    return request<AssetInfo>('POST', `/api/sketches/${enc(id)}/assets/${enc(name)}/rename`, {
-      json: { to },
-    });
+  createAssetFolder(path: string): Promise<{ path: string }> {
+    return request<{ path: string }>('POST', '/api/assets/folders', { json: { path } });
   },
 
-  async deleteAsset(id: string, name: string): Promise<void> {
-    await request<{ ok: boolean }>('DELETE', `/api/sketches/${enc(id)}/assets/${enc(name)}`);
+  renameAsset(from: string, to: string): Promise<AssetRenameResult> {
+    return request<AssetRenameResult>('POST', '/api/assets/rename', { json: { from, to } });
+  },
+
+  getAssetUsage(path: string): Promise<AssetUsage> {
+    return request<AssetUsage>('GET', `/api/assets/usage?path=${enc(path)}`);
+  },
+
+  deleteAsset(path: string): Promise<{ ok: boolean; path: string; kind: 'file' | 'folder' }> {
+    return request<{ ok: boolean; path: string; kind: 'file' | 'folder' }>(
+      'DELETE',
+      `/api/assets?path=${enc(path)}`,
+    );
   },
 
   saveThumbnail(id: string, blob: Blob): Promise<{ ok: boolean; path: string; size: number }> {

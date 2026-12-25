@@ -45,10 +45,16 @@ import {
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { LICENSES } from '../../shared/licenses.mjs';
-import { isCodeFileName, sanitizeCodeFileName, sanitizeLibFileName } from '../../shared/validate.mjs';
+import {
+  assetBaseName,
+  assetParent,
+  isCodeFileName,
+  sanitizeCodeFileName,
+  sanitizeLibFileName,
+} from '../../shared/validate.mjs';
 import { Drawer } from '../app/drawer';
 import { icon, type IconName } from '../app/icons';
-import type { AssetInfo, LibraryEntry, LocalPanel, SketchMeta, View } from '../app/types';
+import type { AssetInfo, AssetUsage, LibraryEntry, LocalPanel, SketchMeta, View } from '../app/types';
 import {
   copyToClipboard,
   createSketchFrame,
@@ -267,13 +273,19 @@ function storeMode(mode: Mode): void {
  * + isolated p5 iframe preview. Loaded dynamically only in dev mode.
  */
 export async function createStudio(sketchId: string): Promise<View> {
-  const [detail, registryResponse] = await Promise.all([api.getSketch(sketchId), api.listLibs()]);
+  const [detail, registryResponse, assetLibraryResponse] = await Promise.all([
+    api.getSketch(sketchId),
+    api.listLibs(),
+    api.listAssets(),
+  ]);
   const id = detail.meta.id;
 
   let meta: SketchMeta = cloneMeta(detail.meta);
   let savedMeta: SketchMeta = cloneMeta(detail.meta);
   let registry: LibraryEntry[] = registryResponse.libraries.slice();
-  let assets: AssetInfo[] = detail.assets.slice();
+  let assets: AssetInfo[] = assetLibraryResponse.assets.slice();
+  let assetFolders: string[] = assetLibraryResponse.folders.slice();
+  let assetFolder = '';
 
   const buffers: Record<string, string> = {};
   const saved: Record<string, string> = {};
@@ -291,6 +303,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   let deleted = false;
   let renamingName: string | null = null;
   let renamingAsset: string | null = null;
+  let renamingFolder: string | null = null;
   let statusSaving = false;
   let saveChain: Promise<boolean> = Promise.resolve(true);
   let metaSaveChain: Promise<boolean> = Promise.resolve(true);
@@ -1352,12 +1365,133 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
   }
 
+  async function reloadAssetLibrary(): Promise<void> {
+    const library = await api.listAssets();
+    assetFolders = library.folders;
+    assets = library.assets;
+    if (assetFolder !== '' && !assetFolders.includes(assetFolder)) {
+      let parent = assetParent(assetFolder);
+      while (parent !== '' && !assetFolders.includes(parent)) parent = assetParent(parent);
+      assetFolder = parent;
+    }
+    refreshAssetsUi();
+  }
+
+  function setAssetFolder(path: string): void {
+    assetFolder = path;
+    refreshAssetsUi();
+  }
+
+  function applyAssetReferenceUpdates(
+    updated: Array<{ sketchId: string; file: string; content: string }>,
+  ): boolean {
+    let currentChanged = false;
+    let activeChanged = false;
+    for (const item of updated) {
+      if (item.sketchId !== id || !meta.files.includes(item.file)) continue;
+      buffers[item.file] = item.content;
+      saved[item.file] = item.content;
+      states.delete(item.file);
+      currentChanged = true;
+      if (item.file === activeFile) activeChanged = true;
+    }
+    if (activeChanged) {
+      view.setState(getState(activeFile));
+      updateCursor();
+      renderTabs();
+      updateStatus();
+    }
+    return currentChanged;
+  }
+
+  function assetRenameRow(currentPath: string, kind: 'file' | 'folder'): HTMLElement {
+    const input = el('input', {
+      class: 'asset-rename-input',
+      type: 'text',
+      spellcheck: 'false',
+      'aria-label': kind === 'folder' ? `Rename or move folder ${currentPath}` : `Rename or move ${currentPath}`,
+      title: 'Enter to save · Esc to cancel (edit the path to move)',
+    });
+    input.value = currentPath;
+    let done = false;
+    const finish = (commit: boolean): void => {
+      if (done) return;
+      done = true;
+      const value = input.value;
+      if (!commit) {
+        if (kind === 'folder') renamingFolder = null;
+        else renamingAsset = null;
+        refreshAssetsUi();
+        return;
+      }
+      if (kind === 'folder') void commitFolderRename(currentPath, value);
+      else void commitAssetRename(currentPath, value);
+    };
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(true);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(false);
+      } else {
+        event.stopPropagation();
+      }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('click', (event) => event.stopPropagation());
+    return el('div', { class: 'asset-row asset-row-editing' }, input);
+  }
+
   function buildAssetsPanel(): HTMLElement {
     const panel = el('div', { class: 'drawer-panel' });
-    if (renamingAsset !== null && !assets.some((asset) => asset.name === renamingAsset)) {
-      renamingAsset = null;
+    if (renamingAsset !== null && !assets.some((asset) => asset.path === renamingAsset)) renamingAsset = null;
+    if (renamingFolder !== null && !assetFolders.includes(renamingFolder)) renamingFolder = null;
+    if (assetFolder !== '' && !assetFolders.includes(assetFolder)) {
+      let parent = assetParent(assetFolder);
+      while (parent !== '' && !assetFolders.includes(parent)) parent = assetParent(parent);
+      assetFolder = parent;
     }
 
+    // Folder breadcrumb: ASSETS / images / ui
+    const crumbs = el('nav', { class: 'asset-crumbs', 'aria-label': 'Asset folders' });
+    crumbs.append(
+      el(
+        'button',
+        {
+          class: `asset-crumb${assetFolder === '' ? ' is-current' : ''}`,
+          type: 'button',
+          title: 'assets/',
+          onclick: () => setAssetFolder(''),
+        },
+        'ASSETS',
+      ),
+    );
+    if (assetFolder !== '') {
+      let acc = '';
+      for (const part of assetFolder.split('/')) {
+        acc = acc ? `${acc}/${part}` : part;
+        const targetPath = acc;
+        crumbs.append(el('span', { class: 'asset-crumb-sep', 'aria-hidden': 'true' }, '/'));
+        crumbs.append(
+          el(
+            'button',
+            {
+              class: `asset-crumb${targetPath === assetFolder ? ' is-current' : ''}`,
+              type: 'button',
+              title: `assets/${targetPath}/`,
+              onclick: () => setAssetFolder(targetPath),
+            },
+            part,
+          ),
+        );
+      }
+    }
+    panel.append(crumbs);
+
+    const folderLabel = assetFolder ? `assets/${assetFolder}/` : 'assets/';
     const fileInput = el('input', {
       type: 'file',
       multiple: true,
@@ -1372,7 +1506,7 @@ export async function createStudio(sketchId: string): Promise<View> {
 
     const dropzone = el(
       'label',
-      { class: 'dropzone', title: 'Upload assets or .js tabs' },
+      { class: 'dropzone', title: `Upload to ${folderLabel} (or .js to add a code tab)` },
       icon('upload', 18),
       el('span', {}, 'DROP / SELECT'),
       fileInput,
@@ -1389,55 +1523,83 @@ export async function createStudio(sketchId: string): Promise<View> {
       if (files.length) void handleUploadedFiles(files);
     });
     panel.append(dropzone);
+    panel.append(
+      el(
+        'button',
+        {
+          class: 'asset-toolbar-btn',
+          type: 'button',
+          title: `New folder in ${folderLabel}`,
+          onclick: () => void promptNewFolder(),
+        },
+        icon('files', 15),
+        el('span', {}, 'NEW FOLDER'),
+      ),
+    );
 
-    if (assets.length === 0) panel.append(el('div', { class: 'empty-row' }, 'NO ASSETS'));
+    const childFolders = assetFolders.filter((folder) => assetParent(folder) === assetFolder);
+    const childAssets = assets.filter((asset) => assetParent(asset.path) === assetFolder);
 
-    for (const asset of assets) {
-      if (renamingAsset === asset.name) {
-        const input = el('input', {
-          class: 'asset-rename-input',
-          type: 'text',
-          spellcheck: 'false',
-          'aria-label': `Rename ${asset.name}`,
-          title: 'Enter to rename · Esc to cancel',
-        });
-        input.value = asset.name;
-        let done = false;
-        const finish = (commit: boolean): void => {
-          if (done) return;
-          done = true;
-          if (commit) {
-            void commitAssetRename(asset.name, input.value);
-          } else {
-            renamingAsset = null;
-            refreshAssetsUi();
-          }
-        };
-        input.addEventListener('keydown', (event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            event.stopPropagation();
-            finish(true);
-          } else if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            finish(false);
-          } else {
-            event.stopPropagation();
-          }
-        });
-        input.addEventListener('blur', () => finish(true));
-        input.addEventListener('click', (event) => event.stopPropagation());
-        panel.append(el('div', { class: 'asset-row asset-row-editing' }, input));
+    for (const folderPath of childFolders) {
+      if (renamingFolder === folderPath) {
+        panel.append(assetRenameRow(folderPath, 'folder'));
         continue;
       }
+      const folderName = assetBaseName(folderPath);
+      panel.append(
+        el(
+          'div',
+          { class: 'asset-row asset-folder-row' },
+          el(
+            'button',
+            {
+              class: 'asset-folder-open',
+              type: 'button',
+              title: `Open assets/${folderPath}/`,
+              'aria-label': `Open folder ${folderPath}`,
+              onclick: () => setAssetFolder(folderPath),
+            },
+            icon('files', 15),
+            el('span', { class: 'asset-name' }, folderName),
+          ),
+          el(
+            'button',
+            {
+              class: 'asset-rename',
+              type: 'button',
+              title: `Rename or move folder ${folderPath}`,
+              'aria-label': `Rename or move folder ${folderPath}`,
+              onclick: () => startFolderRename(folderPath),
+            },
+            icon('edit', 15),
+          ),
+          el(
+            'button',
+            {
+              class: 'asset-del',
+              type: 'button',
+              title: `Delete folder ${folderPath}`,
+              'aria-label': `Delete folder ${folderPath}`,
+              onclick: () => void handleDeleteFolder(folderPath),
+            },
+            icon('close', 15),
+          ),
+        ),
+      );
+    }
 
+    for (const asset of childAssets) {
+      if (renamingAsset === asset.path) {
+        panel.append(assetRenameRow(asset.path, 'file'));
+        continue;
+      }
+      const assetRef = `assets/${asset.path}`;
       const nameEl = el(
         'span',
-        { class: 'asset-name', title: `${asset.path} — double-click to rename` },
+        { class: 'asset-name', title: `${assetRef} — double-click to rename` },
         asset.name,
       );
-      nameEl.addEventListener('dblclick', () => startAssetRename(asset.name));
+      nameEl.addEventListener('dblclick', () => startAssetRename(asset.path));
       panel.append(
         el(
           'div',
@@ -1448,9 +1610,9 @@ export async function createStudio(sketchId: string): Promise<View> {
             {
               class: 'asset-rename',
               type: 'button',
-              title: `Rename ${asset.name}`,
-              'aria-label': `Rename ${asset.name}`,
-              onclick: () => startAssetRename(asset.name),
+              title: `Rename or move ${assetRef}`,
+              'aria-label': `Rename or move ${assetRef}`,
+              onclick: () => startAssetRename(asset.path),
             },
             icon('edit', 15),
           ),
@@ -1459,10 +1621,10 @@ export async function createStudio(sketchId: string): Promise<View> {
             {
               class: 'asset-copy',
               type: 'button',
-              title: `Copy path ${asset.path}`,
-              'aria-label': `Copy path ${asset.path}`,
+              title: `Copy path ${assetRef}`,
+              'aria-label': `Copy path ${assetRef}`,
               onclick: () => {
-                void copyToClipboard(asset.path).then((ok) => showToast(ok ? `COPIED: ${asset.path}` : 'COPY_ERR'));
+                void copyToClipboard(assetRef).then((ok) => showToast(ok ? `COPIED: ${assetRef}` : 'COPY_ERR'));
               },
             },
             icon('copy', 15),
@@ -1472,8 +1634,8 @@ export async function createStudio(sketchId: string): Promise<View> {
             {
               class: 'asset-del',
               type: 'button',
-              title: `Delete ${asset.name}`,
-              'aria-label': `Delete ${asset.name}`,
+              title: `Delete ${assetRef}`,
+              'aria-label': `Delete ${assetRef}`,
               onclick: () => void handleDeleteAsset(asset),
             },
             icon('close', 15),
@@ -1481,47 +1643,146 @@ export async function createStudio(sketchId: string): Promise<View> {
         ),
       );
     }
+
+    if (childFolders.length === 0 && childAssets.length === 0) {
+      panel.append(el('div', { class: 'empty-row' }, assetFolder ? 'EMPTY FOLDER' : 'NO ASSETS'));
+    }
     return panel;
   }
 
-  function startAssetRename(name: string): void {
-    if (renamingAsset !== null) return;
-    renamingAsset = name;
+  function startAssetRename(path: string): void {
+    if (renamingAsset !== null || renamingFolder !== null) return;
+    renamingAsset = path;
     refreshAssetsUi();
     const input = drawer.body.querySelector<HTMLInputElement>('.asset-rename-input');
     if (!input) return;
     input.focus();
-    const dot = name.lastIndexOf('.');
-    input.setSelectionRange(0, dot > 0 ? dot : name.length);
+    const base = assetBaseName(path);
+    const start = path.length - base.length;
+    const dot = base.lastIndexOf('.');
+    input.setSelectionRange(start, start + (dot > 0 ? dot : base.length));
   }
 
-  async function commitAssetRename(oldName: string, rawName: string): Promise<void> {
+  function startFolderRename(path: string): void {
+    if (renamingAsset !== null || renamingFolder !== null) return;
+    renamingFolder = path;
+    refreshAssetsUi();
+    const input = drawer.body.querySelector<HTMLInputElement>('.asset-rename-input');
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(path.length - assetBaseName(path).length, path.length);
+  }
+
+  async function commitAssetRename(oldPath: string, rawValue: string): Promise<void> {
     renamingAsset = null;
-    const nextName = rawName.trim();
-    if (!nextName || nextName === oldName) {
+    const target = rawValue.trim().replace(/^assets\//, '');
+    if (!target || target === oldPath) {
+      refreshAssetsUi();
+      return;
+    }
+    if (!(await saveAll())) {
       refreshAssetsUi();
       return;
     }
     try {
-      const renamed = await api.renameAsset(id, oldName, nextName);
-      assets = assets
-        .map((item) => (item.name === oldName ? renamed : item))
-        .sort((a, b) => a.name.localeCompare(b.name));
-      refreshAssetsUi();
-      showToast(`RENAMED: ${renamed.name}`);
+      const res = await api.renameAsset(oldPath, target);
+      const currentChanged = applyAssetReferenceUpdates(res.referencesUpdated);
+      await reloadAssetLibrary();
+      if (currentChanged) reloadPreview();
+      const refs = res.referenceCount > 0 ? ` · ${res.referenceCount} REF${res.referenceCount === 1 ? '' : 'S'}` : '';
+      showToast(`RENAMED: ${res.to}${refs}`);
     } catch (error) {
       showToast(errorText(error, 'RENAME_ERR'));
       refreshAssetsUi();
     }
   }
 
-  async function handleDeleteAsset(asset: AssetInfo): Promise<void> {
-    if (!window.confirm(`Delete asset "${asset.name}"?`)) return;
-    try {
-      await api.deleteAsset(id, asset.name);
-      assets = assets.filter((item) => item.name !== asset.name);
+  async function commitFolderRename(oldPath: string, rawValue: string): Promise<void> {
+    renamingFolder = null;
+    const target = rawValue.trim().replace(/^assets\//, '').replace(/\/+$/, '');
+    if (!target || target === oldPath) {
       refreshAssetsUi();
-      showToast(`DELETED: ${asset.name}`);
+      return;
+    }
+    if (!(await saveAll())) {
+      refreshAssetsUi();
+      return;
+    }
+    try {
+      const res = await api.renameAsset(oldPath, target);
+      const currentChanged = applyAssetReferenceUpdates(res.referencesUpdated);
+      if (assetFolder === oldPath || assetFolder.startsWith(`${oldPath}/`)) {
+        assetFolder = res.to + assetFolder.slice(oldPath.length);
+      }
+      await reloadAssetLibrary();
+      if (currentChanged) reloadPreview();
+      const refs = res.referenceCount > 0 ? ` · ${res.referenceCount} REF${res.referenceCount === 1 ? '' : 'S'}` : '';
+      showToast(`RENAMED: ${res.to}${refs}`);
+    } catch (error) {
+      showToast(errorText(error, 'RENAME_ERR'));
+      refreshAssetsUi();
+    }
+  }
+
+  async function promptNewFolder(): Promise<void> {
+    const parentLabel = assetFolder ? `assets/${assetFolder}/` : 'assets/';
+    const name = window.prompt(`New folder name in ${parentLabel}`);
+    if (name === null) return;
+    const value = name.trim();
+    if (!value) return;
+    const target = assetFolder ? `${assetFolder}/${value}` : value;
+    try {
+      const created = await api.createAssetFolder(target);
+      assetFolder = created.path;
+      await reloadAssetLibrary();
+      showToast(`FOLDER: ${created.path}`);
+    } catch (error) {
+      showToast(errorText(error, 'FOLDER_ERR'));
+    }
+  }
+
+  function usageConfirmLines(usage: AssetUsage, header: string): string[] {
+    const lines = [header];
+    if (usage.total > 0) {
+      lines.push('', `Used in ${usage.total} sketch${usage.total === 1 ? '' : 'es'}:`);
+      for (const item of usage.usedBy) {
+        lines.push(`- ${item.title} (${item.files.join(', ')}${item.count > 1 ? ` ×${item.count}` : ''})`);
+      }
+      lines.push('', 'Deleting this can break these references.');
+    }
+    return lines;
+  }
+
+  async function handleDeleteAsset(asset: AssetInfo): Promise<void> {
+    if (!(await saveAll())) return;
+    try {
+      const usage = await api.getAssetUsage(asset.path);
+      const confirmed = window.confirm(usageConfirmLines(usage, `Delete assets/${asset.path}?`).join('\n'));
+      if (!confirmed) return;
+      await api.deleteAsset(asset.path);
+      await reloadAssetLibrary();
+      if (usage.usedBy.some((item) => item.id === id)) reloadPreview();
+      showToast(`DELETED: ${asset.path}`);
+    } catch (error) {
+      showToast(errorText(error, 'DELETE_ERR'));
+    }
+  }
+
+  async function handleDeleteFolder(folderPath: string): Promise<void> {
+    if (!(await saveAll())) return;
+    try {
+      const usage = await api.getAssetUsage(folderPath);
+      const count = assets.filter((asset) => asset.path.startsWith(`${folderPath}/`)).length;
+      const header = `Delete folder assets/${folderPath}/ (${count} file${count === 1 ? '' : 's'})?`;
+      const confirmed = window.confirm(usageConfirmLines(usage, header).join('\n'));
+      if (!confirmed) return;
+      await api.deleteAsset(folderPath);
+      if (assetFolder === folderPath || assetFolder.startsWith(`${folderPath}/`)) {
+        assetFolder = assetParent(folderPath);
+      }
+      await reloadAssetLibrary();
+      if (usage.usedBy.some((item) => item.id === id)) reloadPreview();
+      showToast(`DELETED: ${folderPath}/`);
     } catch (error) {
       showToast(errorText(error, 'DELETE_ERR'));
     }
@@ -1543,12 +1804,9 @@ export async function createStudio(sketchId: string): Promise<View> {
           switchFile(res.name);
           showToast(`TAB_ADD: ${res.name}`);
         } else {
-          const asset = await api.uploadAsset(id, file);
-          if (!assets.some((item) => item.name === asset.name)) {
-            assets = [...assets, asset].sort((a, b) => a.name.localeCompare(b.name));
-          }
-          refreshAssetsUi();
-          showToast(`UPLOAD: ${asset.name}`);
+          const asset = await api.uploadAsset(assetFolder, file);
+          await reloadAssetLibrary();
+          showToast(`UPLOAD: ${asset.path}`);
         }
       } catch (error) {
         showToast(errorText(error, 'UPLOAD_ERR'));
