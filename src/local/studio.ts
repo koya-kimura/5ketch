@@ -13,6 +13,7 @@ import {
 } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import {
+  closeSearchPanel,
   findNext,
   findPrevious,
   gotoLine,
@@ -20,6 +21,7 @@ import {
   openSearchPanel,
   search,
   searchKeymap,
+  searchPanelOpen,
   selectNextOccurrence,
   selectSelectionMatches,
 } from '@codemirror/search';
@@ -63,6 +65,12 @@ import { captureAndSaveThumbnail } from './thumbnail';
 type Mode = 'code' | 'split' | 'full';
 
 const MODE_KEY = '5ketch.mode';
+
+/** Cmd/Ctrl+F opens the search panel when closed, closes it when already open. */
+function toggleSearchPanel(target: EditorView): boolean {
+  if (searchPanelOpen(target.state)) return closeSearchPanel(target);
+  return openSearchPanel(target);
+}
 
 const editorTheme = EditorView.theme(
   {
@@ -529,7 +537,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       { key: 'Mod-Shift-k', preventDefault: true, run: deleteLine },
       { key: 'Mod-/', preventDefault: true, run: toggleComment },
       { key: 'Shift-Alt-f', preventDefault: true, run: () => { void formatActiveFile(); return true; } },
-      { key: 'Mod-f', preventDefault: true, run: openSearchPanel },
+      { key: 'Mod-f', preventDefault: true, scope: 'editor search-panel', run: toggleSearchPanel },
       { key: 'Mod-g', preventDefault: true, run: gotoLine },
       { key: 'Mod-d', preventDefault: true, run: selectNextOccurrence },
       { key: 'Mod-Shift-l', preventDefault: true, run: selectSelectionMatches },
@@ -949,38 +957,57 @@ export async function createStudio(sketchId: string): Promise<View> {
     return el('div', { class: 'drawer-panel settings-panel' }, buildShortcutsPanel());
   }
 
-  function toggleRow(
+  function metaToggleRow(
     label: string,
+    hint: string,
     get: () => boolean,
     set: (value: boolean) => void,
     toastPrefix: string,
   ): HTMLElement {
     const initial = get();
-    const nameEl = el('span', { class: `lib-row-name ${initial ? 'on' : 'off'}` }, label);
     const toggle = el('button', {
       class: `toggle-btn${initial ? ' on' : ''}`,
       type: 'button',
       role: 'switch',
       'aria-checked': String(initial),
       'aria-label': label,
-      title: label,
+      title: `${label} — ${hint}`,
     });
     toggle.addEventListener('click', () => {
       const next = !get();
       set(next);
       toggle.classList.toggle('on', next);
       toggle.setAttribute('aria-checked', String(next));
-      nameEl.className = `lib-row-name ${next ? 'on' : 'off'}`;
       updateStatus();
       void saveMetaNow().then((ok) => {
         if (ok) showToast(`${toastPrefix}: ${next ? 'ON' : 'OFF'}`);
       });
     });
-    return el('div', { class: 'lib-row' }, nameEl, toggle);
+    return el(
+      'div',
+      { class: 'meta-toggle-row' },
+      el(
+        'span',
+        { class: 'meta-toggle-copy' },
+        el('span', { class: 'meta-toggle-title' }, label),
+        el('span', { class: 'meta-toggle-hint' }, hint),
+      ),
+      toggle,
+    );
   }
 
   function buildMetaPanel(): HTMLElement {
     const panel = el('div', { class: 'drawer-panel meta-panel' });
+
+    const section = (title: string): HTMLElement =>
+      el(
+        'section',
+        { class: 'meta-section' },
+        el('div', { class: 'drawer-section-label meta-section-label' }, title),
+      );
+
+    // --- SKETCH: editable metadata ----------------------------------------
+    const sketchSection = section('SKETCH');
 
     const titleField = el('input', {
       class: 'meta-input meta-title-input',
@@ -1006,7 +1033,9 @@ export async function createStudio(sketchId: string): Promise<View> {
         titleField.blur();
       }
     });
-    panel.append(el('label', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'TITLE'), titleField));
+    sketchSection.append(
+      el('label', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'TITLE'), titleField),
+    );
 
     const dateField = el('input', {
       class: 'meta-input',
@@ -1020,7 +1049,9 @@ export async function createStudio(sketchId: string): Promise<View> {
       updateStatus();
       void saveMetaNow();
     });
-    panel.append(el('label', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'CREATED'), dateField));
+    sketchSection.append(
+      el('label', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'CREATED'), dateField),
+    );
 
     const tagsField = el('input', {
       class: 'meta-input',
@@ -1028,6 +1059,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       spellcheck: 'false',
       'aria-label': 'Tags (comma separated)',
       placeholder: 'grid, generative',
+      title: 'Comma-separated tags',
     });
     tagsField.value = meta.tags.join(', ');
     tagsField.addEventListener('input', () => {
@@ -1045,10 +1077,12 @@ export async function createStudio(sketchId: string): Promise<View> {
         tagsField.blur();
       }
     });
-    panel.append(
-      el('label', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'TAGS (CSV)'), tagsField),
+    sketchSection.append(
+      el('label', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'TAGS'), tagsField),
     );
+    panel.append(sketchSection);
 
+    // --- LICENSE: compact 2-column option grid ----------------------------
     const licenseOptions = el('div', { class: 'license-options', role: 'listbox', 'aria-label': 'License' });
     const licenseButtons = new Map<string, HTMLButtonElement>();
     for (const license of LICENSES) {
@@ -1078,15 +1112,22 @@ export async function createStudio(sketchId: string): Promise<View> {
       licenseButtons.set(license.id, btn);
       licenseOptions.append(btn);
     }
-    panel.append(
-      el('div', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'LICENSE'), licenseOptions),
-    );
+    const licenseSection = section('LICENSE');
+    licenseSection.append(licenseOptions);
+    panel.append(licenseSection);
 
-    panel.append(
+    // --- SHARE: thumbnail + visibility ------------------------------------
+    const shareSection = section('SHARE');
+    shareSection.append(
       el(
         'div',
-        { class: 'meta-row' },
-        el('span', { class: 'meta-label' }, 'THUMBNAIL'),
+        { class: 'meta-toggle-row' },
+        el(
+          'span',
+          { class: 'meta-toggle-copy' },
+          el('span', { class: 'meta-toggle-title' }, 'THUMBNAIL'),
+          el('span', { class: 'meta-toggle-hint' }, 'Save current frame as 600×600 WebP'),
+        ),
         el(
           'button',
           {
@@ -1100,10 +1141,10 @@ export async function createStudio(sketchId: string): Promise<View> {
         ),
       ),
     );
-
-    panel.append(
-      toggleRow(
+    shareSection.append(
+      metaToggleRow(
         'PUBLIC',
+        'Show in the public gallery',
         () => meta.public,
         (value) => {
           meta.public = value;
@@ -1111,9 +1152,10 @@ export async function createStudio(sketchId: string): Promise<View> {
         'PUBLIC',
       ),
     );
-    panel.append(
-      toggleRow(
+    shareSection.append(
+      metaToggleRow(
         'CODE VIEW',
+        'Allow read-only source viewing',
         () => meta.showCode,
         (value) => {
           meta.showCode = value;
@@ -1121,7 +1163,9 @@ export async function createStudio(sketchId: string): Promise<View> {
         'CODE',
       ),
     );
+    panel.append(shareSection);
 
+    // --- DANGER -----------------------------------------------------------
     panel.append(
       el(
         'button',
@@ -1566,6 +1610,14 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
 
     if (mod && !event.altKey) {
+      if (code === 'KeyF' && !event.shiftKey && searchPanelOpen(view.state)) {
+        // The search input lives outside CodeMirror's keymap scope. Close the
+        // panel from here so Cmd/Ctrl+F toggles even while typing in it.
+        event.preventDefault();
+        toggleSearchPanel(view);
+        view.focus();
+        return;
+      }
       if (key === 's' && !event.shiftKey) {
         event.preventDefault();
         void manualSave();

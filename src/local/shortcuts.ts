@@ -74,7 +74,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: 'EDITOR',
     items: [
-      { keys: ['Mod', 'F'], label: 'Find / replace' },
+      { keys: ['Mod', 'F'], label: 'Toggle find / replace' },
       { keys: ['F3'], label: 'Find next' },
       { keys: ['Shift', 'F3'], label: 'Find previous' },
       { keys: ['Mod', 'G'], label: 'Go to line' },

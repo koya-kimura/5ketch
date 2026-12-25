@@ -43,13 +43,12 @@ export class StoreError extends Error {
   }
 }
 
-const DEFAULT_SKETCH = `// 5ketch — p5 global mode (no import/export needed)
-function setup() {
+const DEFAULT_SKETCH = `function setup() {
   createCanvas(windowWidth, windowHeight);
 }
 
 function draw() {
-  background(13);
+  background(0);
 }
 
 function windowResized() {
