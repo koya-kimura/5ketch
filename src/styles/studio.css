@@ -586,7 +586,7 @@ body.is-resizing-console iframe {
   align-items: stretch;
   flex-shrink: 0;
   min-height: 36px;
-  padding-left: 12px;
+  padding: 0 12px;
 }
 
 .lib-row-name {
@@ -650,30 +650,27 @@ body.is-resizing-console iframe {
   outline-offset: 1px;
 }
 
-.lib-tag {
+.lib-row-version {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
+  width: 58px;
   flex-shrink: 0;
-  padding: 0 10px;
   color: var(--muted);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0;
+  text-align: right;
 }
 
-.lib-row-btn {
-  width: 30px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-  font-size: 12px;
+.lib-row.is-context-target {
+  background: var(--signal);
+  color: var(--signal-text);
 }
 
-.lib-row-btn:hover {
-  background: var(--surface);
-  color: var(--text);
+.lib-row.is-context-target .lib-row-name,
+.lib-row.is-context-target .lib-row-version {
+  color: var(--signal-text);
 }
 
 .toggle-btn {
@@ -1187,23 +1184,6 @@ body.is-resizing-console iframe {
   min-width: 0;
   cursor: pointer;
   text-overflow: ellipsis;
-}
-
-.lib-row-btn {
-  width: 34px;
-  padding: 0;
-  justify-content: center;
-  display: inline-flex;
-  align-items: center;
-}
-
-.lib-row-btn .ico {
-  width: 15px;
-  height: 15px;
-}
-
-.lib-row-btn:hover .ico {
-  color: var(--text);
 }
 
 /* ---------- Settings: shortcut reference ---------- */

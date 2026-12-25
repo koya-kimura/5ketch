@@ -10,7 +10,14 @@ export interface SketchMeta {
   files: string[];
 }
 
+export interface ManifestLibrary {
+  name: string;
+  src: string;
+  version: string;
+}
+
 export interface SketchSummary extends SketchMeta {
+  localLibraries: ManifestLibrary[];
   previewUrl: string;
   thumbUrl: string | null;
 }
@@ -71,6 +78,7 @@ export interface LibraryEntry {
   src?: string;
   url?: string;
   version?: string;
+  retired?: boolean;
   builtin: boolean;
 }
 

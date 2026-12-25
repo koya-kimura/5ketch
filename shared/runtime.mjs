@@ -1,7 +1,9 @@
+import { normalizeLibVersion } from './validate.mjs';
+
 /**
  * @typedef {import('./validate.mjs').LibraryEntry} LibraryEntry
  * @typedef {import('./validate.mjs').SketchMeta} SketchMeta
- * @typedef {{ id: string, name: string, src: string }} RuntimeLibrary
+ * @typedef {{ id: string, name: string, src: string, version?: string, builtin?: boolean }} RuntimeLibrary
  */
 
 /** @param {unknown} value */
@@ -42,10 +44,24 @@ export function runtimeLibs(registry, enabledIds = []) {
       if (!isBuiltin && !enabled.has(entry.id)) continue;
       const src = runtimeSrc(entry);
       if (!src) continue;
-      out.push({ id: entry.id, name: entry.name, src });
+      /** @type {RuntimeLibrary} */
+      const lib = { id: entry.id, name: entry.name, src, builtin: Boolean(entry.builtin) };
+      if (entry.version) lib.version = entry.version;
+      out.push(lib);
     }
   }
   return out;
+}
+
+/**
+ * Local library sources exposed to the read-only viewer code panel.
+ * Built-in p5 and remote URL libraries are excluded.
+ * @param {RuntimeLibrary[]} libraries
+ */
+export function localLibrarySources(libraries) {
+  return libraries
+    .filter((lib) => !lib.builtin && typeof lib.src === 'string' && /^libs\/[A-Za-z0-9][A-Za-z0-9._-]*\.js$/.test(lib.src))
+    .map((lib) => ({ name: lib.name, src: lib.src, version: normalizeLibVersion(lib.version) }));
 }
 
 /** Dev-only in-frame bridge: snapshot the currently drawn canvas as a 600x600 WebP data URL. */
@@ -236,9 +252,9 @@ ${fileTags}
 
 /**
  * @param {SketchMeta} meta
- * @param {{ previewUrl: string, thumbUrl?: string | null }} options
+ * @param {{ previewUrl: string, thumbUrl?: string | null, localLibraries?: Array<{ name: string, src: string, version: string }> }} options
  */
-export function manifestEntry(meta, { previewUrl, thumbUrl = null }) {
+export function manifestEntry(meta, { previewUrl, thumbUrl = null, localLibraries = [] }) {
   return {
     id: meta.id,
     title: meta.title,
@@ -249,6 +265,7 @@ export function manifestEntry(meta, { previewUrl, thumbUrl = null }) {
     showCode: meta.showCode,
     libraries: [...meta.libraries],
     files: [...meta.files],
+    localLibraries,
     previewUrl,
     thumbUrl,
   };

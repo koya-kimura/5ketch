@@ -25,6 +25,7 @@ import {
   saveSketchFile,
   saveSketchMeta,
   saveSketchThumbnail,
+  setLibraryVersion,
   uploadAsset,
 } from './store.mjs';
 import {
@@ -334,9 +335,15 @@ export function createLocalMiddleware(root) {
             sendJson(res, result.updated ? 200 : 201, result);
             return;
           }
+          if (route.length === 3 && route[0] === 'libs' && route[2] === 'version' && method === 'PUT') {
+            const body = await readJson(req);
+            const result = setLibraryVersion(root, route[1], body.version);
+            sendJson(res, 200, result);
+            return;
+          }
           if (route.length === 2 && method === 'DELETE') {
-            const registry = removeLibrary(root, route[1]);
-            sendJson(res, 200, { registry });
+            const result = removeLibrary(root, route[1]);
+            sendJson(res, 200, result);
             return;
           }
         }

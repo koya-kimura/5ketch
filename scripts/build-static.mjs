@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
+import { localLibrarySources, manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
 import { hasSketchThumbnail, listAssetLibrary, listSketchIds, readRegistry, readSketchMeta } from '../server/store.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -71,6 +71,7 @@ for (const meta of publicMetas) {
     manifestEntry(meta, {
       previewUrl: `sketches/${meta.id}/index.html`,
       thumbUrl: hasThumb ? `sketches/${meta.id}/thumb.webp` : null,
+      localLibraries: localLibrarySources(libs),
     }),
   );
 }

@@ -46,6 +46,8 @@ import {
   assetBaseName,
   assetParent,
   isCodeFileName,
+  isLibVersion,
+  normalizeLibVersion,
   sanitizeCodeFileName,
   sanitizeLibFileName,
 } from '../../shared/validate.mjs';
@@ -719,7 +721,7 @@ export async function createStudio(sketchId: string): Promise<View> {
         action: () => void registerLibraryFromSketch(id, fileName),
       });
     }
-    if (existing && !existing.builtin) {
+    if (existing && !existing.builtin && !existing.retired) {
       items.push({
         label: 'REMOVE LIBRARY',
         icon: 'trash',
@@ -1174,6 +1176,33 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
   }
 
+  function libraryVersionLabel(entry: LibraryEntry): string {
+    return `v${normalizeLibVersion(entry.version)}`;
+  }
+
+  function promptLibraryVersion(entry: LibraryEntry): void {
+    const input = window.prompt(
+      `Version for ${entry.name} (MAJOR.MINOR.PATCH)`,
+      normalizeLibVersion(entry.version),
+    );
+    if (input === null) return;
+    const version = input.trim().replace(/^v/i, '');
+    if (!isLibVersion(version)) {
+      showToast('VERSION_ERR');
+      return;
+    }
+    void (async () => {
+      try {
+        const res = await api.setLibraryVersion(entry.id, version);
+        registry = res.registry.libraries;
+        refreshLibsUi();
+        showToast(`LIB_VERSION: ${res.entry.name} ${libraryVersionLabel(res.entry)}`);
+      } catch (error) {
+        showToast(errorText(error, 'VERSION_ERR'));
+      }
+    })();
+  }
+
   function buildLibsPanel(): HTMLElement {
     const panel = el('div', { class: 'drawer-panel libs-panel' });
 
@@ -1199,18 +1228,18 @@ export async function createStudio(sketchId: string): Promise<View> {
     });
 
     for (const entry of registry) {
-      const enabled = entry.builtin || meta.libraries.includes(entry.id);
+      const enabled = meta.libraries.includes(entry.id);
+      if (entry.builtin) continue;
+      // Retired libraries stay available to sketches that already enabled them,
+      // but are hidden from other sketches' LIB lists.
+      if (entry.retired && !enabled) continue;
       const check = el('input', {
         class: 'lib-check',
         type: 'checkbox',
         'aria-label': `Enable ${entry.name}`,
       });
       check.checked = enabled;
-      if (entry.builtin) {
-        check.disabled = true;
-      } else {
-        check.addEventListener('change', () => void toggleLibrary(entry.id));
-      }
+      check.addEventListener('change', () => void toggleLibrary(entry.id));
       const row = el(
         'div',
         { class: 'lib-row' },
@@ -1222,23 +1251,19 @@ export async function createStudio(sketchId: string): Promise<View> {
           },
           entry.name,
         ),
+        el('span', { class: 'lib-row-version' }, libraryVersionLabel(entry)),
       );
-      if (entry.builtin) {
-        row.append(el('span', { class: 'lib-tag' }, 'CORE'));
-      } else {
-        row.append(
-          el(
-            'button',
-            {
-              class: 'lib-row-btn',
-              type: 'button',
-              'aria-label': `Remove ${entry.name}`,
-              onclick: () => void handleRemoveLibrary(entry),
-            },
-            icon('close', 15),
-          ),
-        );
-      }
+      row.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const menuItems: AssetMenuItemDef[] = [
+          { label: 'SET VERSION', icon: 'edit', action: () => promptLibraryVersion(entry) },
+        ];
+        if (!entry.retired) {
+          menuItems.push({ label: 'REMOVE', icon: 'trash', action: () => void handleRemoveLibrary(entry) });
+        }
+        openAssetMenu(event.clientX, event.clientY, menuItems, row, 'Library actions');
+      });
       panel.append(row);
     }
 
@@ -1253,9 +1278,16 @@ export async function createStudio(sketchId: string): Promise<View> {
       }
       const res = await api.addLibraryFromSketch(sketchId, fileName);
       registry = res.registry.libraries;
+      if (!res.changed) {
+        refreshLibsUi();
+        showToast(`LIB_UNCHANGED: ${res.entry.name} ${libraryVersionLabel(res.entry)}`);
+        return true;
+      }
       const wasEnabled = res.updated && !res.entry.builtin && meta.libraries.includes(res.entry.id);
       refreshLibsUi();
-      showToast(`${res.updated ? 'LIB_UPDATED' : 'LIB_ADD'}: ${res.entry.name}`);
+      showToast(
+        `${res.updated ? 'LIB_UPDATED' : 'LIB_ADD'}: ${res.entry.name} ${libraryVersionLabel(res.entry)}`,
+      );
       if (wasEnabled) reloadPreview();
       return true;
     } catch (error) {
@@ -1278,9 +1310,16 @@ export async function createStudio(sketchId: string): Promise<View> {
     try {
       const res = await api.uploadLibrary(file);
       registry = res.registry.libraries;
+      if (!res.changed) {
+        refreshLibsUi();
+        showToast(`LIB_UNCHANGED: ${res.entry.name} ${libraryVersionLabel(res.entry)}`);
+        return;
+      }
       const wasEnabled = res.updated && !res.entry.builtin && meta.libraries.includes(res.entry.id);
       refreshLibsUi();
-      showToast(`${res.updated ? 'LIB_UPDATED' : 'LIB_ADD'}: ${res.entry.name}`);
+      showToast(
+        `${res.updated ? 'LIB_UPDATED' : 'LIB_ADD'}: ${res.entry.name} ${libraryVersionLabel(res.entry)}`,
+      );
       if (wasEnabled) reloadPreview();
     } catch (error) {
       showToast(errorText(error, 'LIB_ERR'));
@@ -1313,17 +1352,18 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   async function handleRemoveLibrary(entry: LibraryEntry): Promise<boolean> {
     if (entry.builtin) return false;
-    const detailText = entry.src ? ' Its file in libs/ is deleted too.' : '';
-    if (!window.confirm(`Remove library "${entry.name}"?${detailText}`)) return false;
+    if (
+      !window.confirm(
+        `Remove library "${entry.name}" from the library list? Sketches already using it keep their snapshot.`,
+      )
+    ) {
+      return false;
+    }
     try {
       const res = await api.deleteLibrary(entry.id);
       registry = res.registry.libraries;
-      const wasEnabled = meta.libraries.includes(entry.id);
-      if (wasEnabled) meta.libraries = meta.libraries.filter((value) => value !== entry.id);
-      savedMeta.libraries = savedMeta.libraries.filter((value) => value !== entry.id);
       refreshLibsUi();
-      if (wasEnabled) reloadPreview();
-      showToast(`LIB_DEL: ${entry.name}`);
+      showToast(res.retired ? `LIB_DEL: ${entry.name} (kept ${res.usedBy})` : `LIB_DEL: ${entry.name}`);
       return true;
     } catch (error) {
       showToast(errorText(error, 'LIB_ERR'));

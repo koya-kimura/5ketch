@@ -156,8 +156,8 @@ export const api = {
     await request<{ ok: boolean }>('DELETE', `/api/sketches/${enc(id)}`);
   },
 
-  uploadLibrary(file: File): Promise<{ registry: Registry; entry: LibraryEntry; updated: boolean }> {
-    return request<{ registry: Registry; entry: LibraryEntry; updated: boolean }>('POST', '/api/libs', {
+  uploadLibrary(file: File): Promise<{ registry: Registry; entry: LibraryEntry; updated: boolean; changed: boolean }> {
+    return request<{ registry: Registry; entry: LibraryEntry; updated: boolean; changed: boolean }>('POST', '/api/libs', {
       body: file,
       headers: {
         'Content-Type': 'application/octet-stream',
@@ -166,18 +166,24 @@ export const api = {
     });
   },
 
+  setLibraryVersion(id: string, version: string): Promise<{ registry: Registry; entry: LibraryEntry }> {
+    return request<{ registry: Registry; entry: LibraryEntry }>('PUT', `/api/libs/${enc(id)}/version`, {
+      json: { version },
+    });
+  },
+
   addLibraryFromSketch(
     sketchId: string,
     file: string,
-  ): Promise<{ registry: Registry; entry: LibraryEntry; updated: boolean; source: { sketchId: string; file: string } }> {
-    return request<{ registry: Registry; entry: LibraryEntry; updated: boolean; source: { sketchId: string; file: string } }>(
+  ): Promise<{ registry: Registry; entry: LibraryEntry; updated: boolean; changed: boolean; source: { sketchId: string; file: string } }> {
+    return request<{ registry: Registry; entry: LibraryEntry; updated: boolean; changed: boolean; source: { sketchId: string; file: string } }>(
       'POST',
       '/api/libs/from-sketch',
       { json: { sketchId, file } },
     );
   },
 
-  deleteLibrary(id: string): Promise<{ registry: Registry }> {
-    return request<{ registry: Registry }>('DELETE', `/api/libs/${enc(id)}`);
+  deleteLibrary(id: string): Promise<{ registry: Registry; retired: boolean; usedBy: number }> {
+    return request<{ registry: Registry; retired: boolean; usedBy: number }>('DELETE', `/api/libs/${enc(id)}`);
   },
 };

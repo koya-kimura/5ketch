@@ -4,6 +4,8 @@ export const SKETCH_ID_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
 export const CODE_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.js$/;
 export const LIB_ID_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 export const LIB_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.js$/;
+export const LIB_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+export const INITIAL_LIB_VERSION = '0.1.0';
 export const ASSET_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
 export const ASSET_EXTS = [
@@ -51,6 +53,26 @@ export function isLibId(value) {
 /** @param {unknown} value */
 export function isLibFileName(value) {
   return typeof value === 'string' && LIB_FILE_RE.test(value);
+}
+
+/** @param {unknown} value */
+export function isLibVersion(value) {
+  return typeof value === 'string' && value.length <= 24 && LIB_VERSION_RE.test(value);
+}
+
+/** @param {unknown} value @returns {string} */
+export function normalizeLibVersion(value) {
+  return isLibVersion(value) ? value : INITIAL_LIB_VERSION;
+}
+
+/**
+ * Increment the PATCH component of a MAJOR.MINOR.PATCH version.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function bumpLibPatchVersion(value) {
+  const [major, minor, patch] = normalizeLibVersion(value).split('.').map(Number);
+  return `${major}.${minor}.${patch + 1}`;
 }
 
 /** @param {unknown} value */
@@ -343,6 +365,7 @@ export function normalizeMeta(raw, { id, existing = null, files, date = new Date
  * @property {string} [src]   // "libs/<file>.js" for local files
  * @property {string} [url]   // http(s) URL for remote files
  * @property {string} [version]
+ * @property {boolean} [retired] // hidden from LIB panel but kept for existing sketches
  * @property {boolean} builtin
  */
 
@@ -371,7 +394,11 @@ export function normalizeRegistry(raw) {
       if (!isHttpUrl(entry.url) || id === 'p5') continue;
       if (!name) name = libraryNameFromUrl(entry.url);
       seen.add(id);
-      libraries.push({ id, name, url: entry.url.trim(), builtin: false });
+      /** @type {LibraryEntry} */
+      const normalizedRemote = { id, name, url: entry.url.trim(), builtin: false };
+      if (isLibVersion(entry.version)) normalizedRemote.version = entry.version;
+      if (entry.retired === true) normalizedRemote.retired = true;
+      libraries.push(normalizedRemote);
       continue;
     }
     const fileName = localLibFileName(entry.src);
@@ -380,9 +407,8 @@ export function normalizeRegistry(raw) {
     seen.add(id);
     /** @type {LibraryEntry} */
     const normalized = { id, name, src: `libs/${fileName}`, builtin: id === 'p5' };
-    if (typeof entry.version === 'string' && entry.version.trim()) {
-      normalized.version = entry.version.trim().slice(0, 24);
-    }
+    if (isLibVersion(entry.version)) normalized.version = entry.version;
+    if (entry.retired === true) normalized.retired = true;
     libraries.push(normalized);
   }
 

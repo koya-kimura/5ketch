@@ -163,6 +163,7 @@ const appForbidden = [
   'createSketch',
   'uploadAsset',
   'uploadLibrary',
+  'setLibraryVersion',
   'addLibraryFromSketch',
   '/api/libs/from-sketch',
   'quick-pick',

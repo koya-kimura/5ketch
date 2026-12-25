@@ -25,6 +25,7 @@ import {
   readSketchMeta,
   removeLibrary,
   renameAssetPath,
+  setLibraryVersion,
   renameSketchFile,
   resolveInside,
   saveSketchFile,
@@ -383,14 +384,34 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
 
     const local = addLocalLibrary(fx.root, 'My Class.js', Buffer.from('class MyClass {}\n'));
     assert.equal(local.updated, false);
+    assert.equal(local.changed, true);
     assert.equal(local.entry.id, 'my-class');
     assert.equal(local.entry.src, 'libs/My_Class.js');
+    assert.equal(local.entry.version, '0.1.0');
     assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'My_Class.js'), 'utf8'), 'class MyClass {}\n');
+
+    // Identical content does not rewrite the file or bump the version.
+    const same = addLocalLibrary(fx.root, 'My Class.js', Buffer.from('class MyClass {}\n'));
+    assert.equal(same.updated, true);
+    assert.equal(same.changed, false);
+    assert.equal(same.entry.version, '0.1.0');
 
     const updated = addLocalLibrary(fx.root, 'My Class.js', Buffer.from('class MyClass { v = 2; }\n'));
     assert.equal(updated.updated, true);
+    assert.equal(updated.changed, true);
     assert.equal(updated.entry.id, 'my-class');
+    assert.equal(updated.entry.version, '0.1.1');
     assert.equal(readRegistry(fx.root).libraries.filter((l) => l.id === 'my-class').length, 1);
+
+    const manual = setLibraryVersion(fx.root, 'my-class', '1.2.3');
+    assert.equal(manual.entry.version, '1.2.3');
+    assert.equal(readRegistry(fx.root).libraries.find((l) => l.id === 'my-class').version, '1.2.3');
+    const afterManual = addLocalLibrary(fx.root, 'My Class.js', Buffer.from('class MyClass { v = 3; }\n'));
+    assert.equal(afterManual.entry.version, '1.2.4');
+    expectStoreError(() => setLibraryVersion(fx.root, 'my-class', 'v1.2.3'), 'BAD_VERSION');
+    expectStoreError(() => setLibraryVersion(fx.root, 'p5', '1.2.3'), 'BUILTIN_LIBRARY');
+    expectStoreError(() => setLibraryVersion(fx.root, 'missing', '1.2.3'), 'LIB_NOT_FOUND');
+    expectStoreError(() => setLibraryVersion(fx.root, '../evil', '1.2.3'), 'BAD_LIB_ID');
 
     const remote = addRemoteLibrary(fx.root, 'https://cdn.example.com/lib/Noise.js');
     assert.equal(remote.entry.id, 'noise');
@@ -415,12 +436,40 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
       `sketches/${id}/sketch.js`,
     ]);
 
-    removeLibrary(fx.root, 'my-class');
-    assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'My_Class.js')), false);
-    assert.deepEqual(readSketchMeta(fx.root, id).libraries, ['noise']);
+    // Used libraries are retired (hidden from the LIB list) but kept for existing sketches.
+    const retiredLocal = removeLibrary(fx.root, 'my-class');
+    assert.deepEqual({ retired: retiredLocal.retired, usedBy: retiredLocal.usedBy }, { retired: true, usedBy: 1 });
+    assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'My_Class.js')), true);
+    assert.deepEqual(readSketchMeta(fx.root, id).libraries, ['my-class', 'noise']);
+    const retiredEntry = readRegistry(fx.root).libraries.find((l) => l.id === 'my-class');
+    assert.equal(retiredEntry.retired, true);
+    assert.equal(retiredEntry.version, '1.2.4');
+    assert.ok(buildRuntimePreviewHtml(fx.root, id).includes('libs/My_Class.js'));
 
-    removeLibrary(fx.root, 'noise');
-    assert.deepEqual(readSketchMeta(fx.root, id).libraries, []);
+    const retiredRemote = removeLibrary(fx.root, 'noise');
+    assert.deepEqual({ retired: retiredRemote.retired, usedBy: retiredRemote.usedBy }, { retired: true, usedBy: 1 });
+    assert.deepEqual(readSketchMeta(fx.root, id).libraries, ['my-class', 'noise']);
+    assert.equal(readRegistry(fx.root).libraries.find((l) => l.id === 'noise').retired, true);
+    // Saving sketch metadata still accepts retired libraries still referenced by the sketch.
+    assert.deepEqual(
+      saveSketchMeta(fx.root, id, { libraries: ['my-class', 'noise'] }).libraries,
+      ['my-class', 'noise'],
+    );
+
+    // Re-adding the same local library revives it (and bumps PATCH when content changes).
+    const revived = addLocalLibrary(fx.root, 'My Class.js', Buffer.from('class MyClass { v = 4; }\n'));
+    assert.equal(revived.updated, true);
+    assert.equal(revived.changed, true);
+    assert.equal(revived.entry.retired, undefined);
+    assert.equal(revived.entry.version, '1.2.5');
+
+    // Unused libraries are removed from the registry and their files are deleted.
+    addLocalLibrary(fx.root, 'Unused.js', Buffer.from('// unused\n'));
+    const removedUnused = removeLibrary(fx.root, 'unused');
+    assert.deepEqual({ retired: removedUnused.retired, usedBy: removedUnused.usedBy }, { retired: false, usedBy: 0 });
+    assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'Unused.js')), false);
+    assert.equal(readRegistry(fx.root).libraries.some((l) => l.id === 'unused'), false);
+
     expectStoreError(() => removeLibrary(fx.root, 'p5'), 'BUILTIN_LIBRARY');
     expectStoreError(() => removeLibrary(fx.root, 'missing'), 'LIB_NOT_FOUND');
 
@@ -446,6 +495,8 @@ test('add library from a sketch JS file', () => {
     assert.equal(added.entry.id, 'helpers');
     assert.equal(added.entry.name, 'helpers.js');
     assert.equal(added.entry.src, 'libs/helpers.js');
+    assert.equal(added.entry.version, '0.1.0');
+    assert.equal(added.changed, true);
     assert.deepEqual(added.source, { sketchId: sourceId, file: 'helpers.js' });
     assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'helpers.js'), 'utf8'), 'class Helpers { v = 1; }\n');
     assert.equal(readRegistry(fx.root).libraries.filter((l) => l.id === 'helpers').length, 1);
@@ -454,6 +505,8 @@ test('add library from a sketch JS file', () => {
     saveSketchFile(fx.root, sourceId, 'helpers.js', 'class Helpers { v = 2; }\n');
     const updated = addLibraryFromSketch(fx.root, sourceId, 'helpers.js');
     assert.equal(updated.updated, true);
+    assert.equal(updated.changed, true);
+    assert.equal(updated.entry.version, '0.1.1');
     assert.equal(updated.entry.id, 'helpers');
     assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'helpers.js'), 'utf8'), 'class Helpers { v = 2; }\n');
     assert.equal(readRegistry(fx.root).libraries.filter((l) => l.id === 'helpers').length, 1);
@@ -463,6 +516,30 @@ test('add library from a sketch JS file', () => {
     expectStoreError(() => addLibraryFromSketch(fx.root, sourceId, 'missing.js'), 'FILE_NOT_FOUND');
     createSketchFile(fx.root, sourceId, { name: 'p5.min.js', content: '// not p5\n' });
     expectStoreError(() => addLibraryFromSketch(fx.root, sourceId, 'p5.min.js'), 'RESERVED_NAME');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('manifest exposes enabled local library sources without builtin p5 or remote URLs', () => {
+  const fx = makeFixture();
+  try {
+    const sketch = createSketch(fx.root, { title: 'Lib Manifest', date: new Date(2026, 11, 24) });
+    saveSketchMeta(fx.root, sketch.meta.id, { public: true });
+    addLocalLibrary(fx.root, 'My Lib.js', Buffer.from('class MyLib {}\n'));
+    addRemoteLibrary(fx.root, 'https://cdn.example.com/remote.js');
+    saveSketchMeta(fx.root, sketch.meta.id, { libraries: ['easing', 'my-lib', 'remote'] });
+    const entry = buildManifest(fx.root, { mode: 'public' }).sketches.find((s) => s.id === sketch.meta.id);
+    assert.deepEqual(entry.localLibraries, [
+      { name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0' },
+      { name: 'My_Lib.js', src: 'libs/My_Lib.js', version: '0.1.0' },
+    ]);
+    assert.equal(JSON.stringify(entry.localLibraries).includes('p5'), false);
+    const draft = createSketch(fx.root, { title: 'Draft Libs', date: new Date(2026, 11, 25) });
+    saveSketchMeta(fx.root, draft.meta.id, { libraries: ['easing'] });
+    const devEntry = buildManifest(fx.root, { mode: 'dev' }).sketches.find((s) => s.id === draft.meta.id);
+    assert.deepEqual(devEntry.localLibraries, [{ name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0' }]);
+    assert.equal(JSON.stringify(buildManifest(fx.root, { mode: 'public' })).includes(draft.meta.id), false);
   } finally {
     fx.cleanup();
   }

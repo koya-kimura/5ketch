@@ -10,9 +10,17 @@ export async function fetchManifest(): Promise<Manifest> {
   return data as Manifest;
 }
 
-export async function fetchSketchCode(id: string, file: string): Promise<string> {
-  const url = new URL(`sketches/${encodeURIComponent(id)}/${encodeURIComponent(file)}`, document.baseURI);
+async function fetchCodeUrl(url: URL): Promise<string> {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(`CODE_${res.status}`);
   return res.text();
+}
+
+export async function fetchSketchCode(id: string, file: string): Promise<string> {
+  const url = new URL(`sketches/${encodeURIComponent(id)}/${encodeURIComponent(file)}`, document.baseURI);
+  return fetchCodeUrl(url);
+}
+
+export async function fetchLibraryCode(src: string): Promise<string> {
+  return fetchCodeUrl(new URL(src, document.baseURI));
 }

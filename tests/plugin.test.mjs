@@ -63,6 +63,9 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     const manifest = await manifestRes.json();
     assert.equal(manifest.sketches[0].previewUrl, `sketches/${id}/__preview.html`);
     assert.equal(manifest.sketches[0].thumbUrl, `sketches/${id}/thumb.webp`);
+    assert.deepEqual(manifest.sketches[0].localLibraries, [
+      { name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0' },
+    ]);
 
     const previewRes = await fetch(`${base}/sketches/${id}/__preview.html`);
     assert.equal(previewRes.status, 200);
@@ -359,7 +362,9 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     const fromSketchBody = await fromSketch.json();
     assert.equal(fromSketchBody.entry.id, 'artist');
     assert.equal(fromSketchBody.entry.src, 'libs/artist.js');
+    assert.equal(fromSketchBody.entry.version, '0.1.0');
     assert.equal(fromSketchBody.updated, false);
+    assert.equal(fromSketchBody.changed, true);
     assert.deepEqual(fromSketchBody.source, { sketchId: newId, file: 'artist.js' });
     assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'artist.js'), 'utf8'), 'class Helper { v = 2; }\n');
 
@@ -377,6 +382,8 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(fromSketchAgain.status, 200);
     const againBody = await fromSketchAgain.json();
     assert.equal(againBody.updated, true);
+    assert.equal(againBody.changed, true);
+    assert.equal(againBody.entry.version, '0.1.1');
     assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'artist.js'), 'utf8'), 'class Helper { v = 3; }\n');
 
     const badFromSketch = await fetch(`${base}/api/libs/from-sketch`, {
@@ -405,7 +412,61 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(libUpload.status, 201);
     const libResult = await libUpload.json();
     assert.equal(libResult.entry.id, 'my-helper');
+    assert.equal(libResult.entry.version, '0.1.0');
+    assert.equal(libResult.changed, true);
     assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'My_Helper.js')), true);
+
+    const libSame = await fetch(`${base}/api/libs`, {
+      method: 'POST',
+      headers: {
+        ...localHeaders,
+        'content-type': 'application/octet-stream',
+        'x-filename': encodeURIComponent('My Helper.js'),
+      },
+      body: 'class MyHelper {}\n',
+    });
+    assert.equal(libSame.status, 200);
+    const sameBody = await libSame.json();
+    assert.equal(sameBody.changed, false);
+    assert.equal(sameBody.entry.version, '0.1.0');
+
+    const libUpdate = await fetch(`${base}/api/libs`, {
+      method: 'POST',
+      headers: {
+        ...localHeaders,
+        'content-type': 'application/octet-stream',
+        'x-filename': encodeURIComponent('My Helper.js'),
+      },
+      body: 'class MyHelper { v = 2; }\n',
+    });
+    assert.equal(libUpdate.status, 200);
+    const updateBody = await libUpdate.json();
+    assert.equal(updateBody.changed, true);
+    assert.equal(updateBody.entry.version, '0.1.1');
+
+    const setVersionRes = await fetch(`${base}/api/libs/my-helper/version`, {
+      method: 'PUT',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ version: '2.3.4' }),
+    });
+    assert.equal(setVersionRes.status, 200);
+    assert.equal((await setVersionRes.json()).entry.version, '2.3.4');
+    assert.equal(
+      (await fetch(`${base}/api/libs/my-helper/version`, {
+        method: 'PUT',
+        headers: { ...localHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({ version: 'bad' }),
+      })).status,
+      400,
+    );
+    assert.equal(
+      (await fetch(`${base}/api/libs/p5/version`, {
+        method: 'PUT',
+        headers: { ...localHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({ version: '9.9.9' }),
+      })).status,
+      403,
+    );
 
     const remoteLib = await fetch(`${base}/api/libs/remote`, {
       method: 'POST',
@@ -423,6 +484,26 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(
       (await fetch(`${base}/api/libs/p5`, { method: 'DELETE', headers: localHeaders })).status,
       403,
+    );
+
+    // Unused library is deleted; used library is retired and stays in its sketches.
+    const delUnusedRes = await fetch(`${base}/api/libs/artist`, { method: 'DELETE', headers: localHeaders });
+    assert.equal(delUnusedRes.status, 200);
+    const delUnusedBody = await delUnusedRes.json();
+    assert.deepEqual({ retired: delUnusedBody.retired, usedBy: delUnusedBody.usedBy }, { retired: false, usedBy: 0 });
+    assert.equal(delUnusedBody.registry.libraries.some((l) => l.id === 'artist'), false);
+
+    const delUsedRes = await fetch(`${base}/api/libs/easing`, { method: 'DELETE', headers: localHeaders });
+    assert.equal(delUsedRes.status, 200);
+    const delUsedBody = await delUsedRes.json();
+    assert.deepEqual({ retired: delUsedBody.retired, usedBy: delUsedBody.usedBy }, { retired: true, usedBy: 1 });
+    assert.equal(delUsedBody.registry.libraries.find((l) => l.id === 'easing').retired, true);
+    const usedSketch = await (await fetch(`${base}/api/sketches/${id}`, { headers: localHeaders })).json();
+    assert.deepEqual(usedSketch.meta.libraries, ['easing']);
+    const manifestAfterRetire = await (await fetch(`${base}/data/sketches.json`)).json();
+    assert.deepEqual(
+      manifestAfterRetire.sketches.find((sketch) => sketch.id === id).localLibraries,
+      [{ name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0' }],
     );
 
     const delSketch = await fetch(`${base}/api/sketches/${newId}`, {

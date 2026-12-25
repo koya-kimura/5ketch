@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_LICENSE } from '../shared/licenses.mjs';
-import { manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
+import { localLibrarySources, manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
 import {
   ASSET_DEPTH_MAX,
+  INITIAL_LIB_VERSION,
+  bumpLibPatchVersion,
   isAllowedAssetName,
   isAssetDirName,
   isCodeFileName,
@@ -11,6 +13,7 @@ import {
   isJsFileName,
   isLibId,
   isLibFileName,
+  isLibVersion,
   isSketchId,
   localLibFileName,
   makeSketchId,
@@ -775,15 +778,42 @@ export function addLocalLibrary(root, originalName, buffer) {
   }
   const target = resolveInside(root, 'libs', fileName);
   if (existing) {
+    let current = null;
+    try {
+      current = fs.readFileSync(target);
+    } catch {
+      current = null;
+    }
+    if (current && current.equals(buffer)) {
+      if (existing.retired) {
+        delete existing.retired;
+        writeRegistry(root, registry);
+        const normalized = normalizeRegistry(registry);
+        const entry = normalized.libraries.find((item) => item.id === existing.id) || existing;
+        return { registry: normalized, entry, updated: true, changed: false };
+      }
+      return { registry, entry: existing, updated: true, changed: false };
+    }
     writeFileAtomic(target, buffer);
-    return { registry, entry: existing, updated: true };
+    existing.version = bumpLibPatchVersion(existing.version);
+    delete existing.retired;
+    writeRegistry(root, registry);
+    const normalized = normalizeRegistry(registry);
+    const entry = normalized.libraries.find((item) => item.id === existing.id) || existing;
+    return { registry: normalized, entry, updated: true, changed: true };
   }
   const id = sanitizeLibraryId(fileName, new Set(registry.libraries.map((entry) => entry.id)));
-  const entry = { id, name: fileName, src: `libs/${fileName}`, version: 'local', builtin: false };
+  const entry = { id, name: fileName, src: `libs/${fileName}`, version: INITIAL_LIB_VERSION, builtin: false };
   writeFileAtomic(target, buffer);
   registry.libraries.push(entry);
   writeRegistry(root, registry);
-  return { registry: normalizeRegistry(registry), entry, updated: false };
+  const normalized = normalizeRegistry(registry);
+  return {
+    registry: normalized,
+    entry: normalized.libraries.find((item) => item.id === id) || entry,
+    updated: false,
+    changed: true,
+  };
 }
 
 /**
@@ -833,8 +863,36 @@ export function addRemoteLibrary(root, url, name = '') {
 }
 
 /**
+ * Set an explicit MAJOR.MINOR.PATCH version for a non-builtin library.
  * @param {string} root
  * @param {string} id
+ * @param {unknown} rawVersion
+ */
+export function setLibraryVersion(root, id, rawVersion) {
+  if (!isLibId(id)) throw new StoreError(400, 'BAD_LIB_ID', 'Invalid library id');
+  const version = typeof rawVersion === 'string' ? rawVersion.trim() : '';
+  if (!isLibVersion(version)) throw new StoreError(400, 'BAD_VERSION', 'Version must be MAJOR.MINOR.PATCH');
+  const registry = readRegistry(root);
+  const entry = registry.libraries.find((item) => item.id === id);
+  if (!entry) throw new StoreError(404, 'LIB_NOT_FOUND', `Library not found: ${id}`);
+  if (entry.builtin) throw new StoreError(403, 'BUILTIN_LIBRARY', 'Built-in libraries cannot be changed');
+  entry.version = version;
+  writeRegistry(root, registry);
+  const normalized = normalizeRegistry(registry);
+  return {
+    registry: normalized,
+    entry: normalized.libraries.find((item) => item.id === id) || entry,
+  };
+}
+
+/**
+ * Remove a library from the LIBRARY panel.
+ * If any sketch still enables it, keep the snapshot file and a retired registry entry
+ * so those sketches keep running and keep passing metadata validation.
+ * Unused local libraries are deleted completely.
+ * @param {string} root
+ * @param {string} id
+ * @returns {{ registry: { libraries: LibraryEntry[] }, retired: boolean, usedBy: number }}
  */
 export function removeLibrary(root, id) {
   if (!isLibId(id)) throw new StoreError(400, 'BAD_LIB_ID', 'Invalid library id');
@@ -842,6 +900,24 @@ export function removeLibrary(root, id) {
   const entry = registry.libraries.find((item) => item.id === id);
   if (!entry) throw new StoreError(404, 'LIB_NOT_FOUND', `Library not found: ${id}`);
   if (entry.builtin) throw new StoreError(403, 'BUILTIN_LIBRARY', 'Built-in libraries cannot be removed');
+
+  let usedBy = 0;
+  for (const sketchId of listSketchIds(root)) {
+    let meta;
+    try {
+      meta = readSketchMeta(root, sketchId);
+    } catch {
+      continue;
+    }
+    if (meta.libraries.includes(id)) usedBy += 1;
+  }
+
+  if (usedBy > 0) {
+    entry.retired = true;
+    writeRegistry(root, registry);
+    return { registry: normalizeRegistry(registry), retired: true, usedBy };
+  }
+
   registry.libraries = registry.libraries.filter((item) => item.id !== id);
   if (entry.src) {
     const fileName = localLibFileName(entry.src);
@@ -856,20 +932,7 @@ export function removeLibrary(root, id) {
     }
   }
   writeRegistry(root, registry);
-
-  // Remove the library id from every sketch that had it enabled.
-  for (const sketchId of listSketchIds(root)) {
-    let meta;
-    try {
-      meta = readSketchMeta(root, sketchId);
-    } catch {
-      continue;
-    }
-    if (!meta.libraries.includes(id)) continue;
-    meta.libraries = meta.libraries.filter((libId) => libId !== id);
-    writeSketchMeta(root, meta);
-  }
-  return normalizeRegistry(registry);
+  return { registry: normalizeRegistry(registry), retired: false, usedBy: 0 };
 }
 
 /**
@@ -878,13 +941,15 @@ export function removeLibrary(root, id) {
  */
 export function buildManifest(root, { mode = 'dev' } = {}) {
   const sketches = [];
+  const registry = readRegistry(root);
   for (const id of listSketchIds(root)) {
     const meta = readSketchMeta(root, id);
     if (mode === 'public' && !meta.public) continue;
     const previewUrl =
       mode === 'public' ? `sketches/${id}/index.html` : `sketches/${id}/__preview.html`;
     const thumbUrl = hasSketchThumbnail(root, id) ? `sketches/${id}/thumb.webp` : null;
-    sketches.push(manifestEntry(meta, { previewUrl, thumbUrl }));
+    const localLibraries = localLibrarySources(runtimeLibs(registry, meta.libraries));
+    sketches.push(manifestEntry(meta, { previewUrl, thumbUrl, localLibraries }));
   }
   sketches.sort(sortManifest);
   return { sketches };

@@ -5,6 +5,10 @@ import {
   isCodeFileName,
   isLibId,
   isLibFileName,
+  isLibVersion,
+  normalizeLibVersion,
+  bumpLibPatchVersion,
+  INITIAL_LIB_VERSION,
   isAssetName,
   isAssetDirName,
   isAllowedAssetName,
@@ -23,7 +27,7 @@ import {
   normalizeRegistry,
   libraryNameFromUrl,
 } from '../shared/validate.mjs';
-import { runtimeLibs, renderRuntimeHtml } from '../shared/runtime.mjs';
+import { localLibrarySources, runtimeLibs, renderRuntimeHtml } from '../shared/runtime.mjs';
 
 test('id and file name validators reject traversal and malformed names', () => {
   assert.equal(isSketchId('2026-12-24-lattice'), true);
@@ -148,12 +152,26 @@ test('normalizeMeta coerces untrusted metadata safely', () => {
   assert.equal(normalizeMeta({ files: [] }, { id: 'ab' }).files[0], 'sketch.js');
 });
 
+test('library versions are MAJOR.MINOR.PATCH with 0.1.0 initial fallback and patch bumps', () => {
+  assert.equal(INITIAL_LIB_VERSION, '0.1.0');
+  for (const ok of ['0.1.0', '1.0.0', '1.11.13', '10.20.30']) assert.equal(isLibVersion(ok), true);
+  for (const bad of ['v1.0.0', '1.0', '1.0.0.0', '01.0.0', '1.0.0-beta', '', null, 123]) {
+    assert.equal(isLibVersion(bad), false);
+  }
+  assert.equal(normalizeLibVersion('1.2.3'), '1.2.3');
+  assert.equal(normalizeLibVersion('local'), '0.1.0');
+  assert.equal(normalizeLibVersion(undefined), '0.1.0');
+  assert.equal(bumpLibPatchVersion('0.1.0'), '0.1.1');
+  assert.equal(bumpLibPatchVersion('1.2.9'), '1.2.10');
+  assert.equal(bumpLibPatchVersion('local'), '0.1.1');
+});
+
 test('normalizeRegistry keeps p5 first/builtin and validates entries', () => {
   const registry = normalizeRegistry({
     libraries: [
-      { id: 'easing', name: 'Easing', src: 'libs/easing.js' },
+      { id: 'easing', name: 'Easing', src: 'libs/easing.js', version: '1.2.3' },
       { id: 'bad', name: 'Bad', src: 'libs/../evil.js' },
-      { id: 'remote', name: 'Remote', url: 'https://example.com/lib.js' },
+      { id: 'remote', name: 'Remote', url: 'https://example.com/lib.js', version: '2.0.0' },
       { id: 'remote-bad', name: 'Bad', url: 'javascript:alert(1)' },
       { id: 'p5', name: 'p5.js', url: 'https://cdn.example.com/p5.js', builtin: false },
       { id: 'easing', name: 'Dup', src: 'libs/easing.js' },
@@ -167,6 +185,8 @@ test('normalizeRegistry keeps p5 first/builtin and validates entries', () => {
       ['remote', false, 'https://example.com/lib.js'],
     ],
   );
+  assert.equal(registry.libraries[1].version, '1.2.3');
+  assert.equal(registry.libraries[2].version, '2.0.0');
   assert.equal(libraryNameFromUrl('https://cdn.example.com/a/b/p5.sound.min.js?x=1'), 'p5.sound.min.js');
 });
 
@@ -184,6 +204,7 @@ test('runtime keeps p5 -> enabled libs -> tabs order and escapes attributes', ()
     libs.map((lib) => lib.src),
     ['libs/p5.min.js', 'libs/easing.js', 'https://example.com/lib.js?a=1&b=2'],
   );
+  assert.deepEqual(localLibrarySources(libs), [{ name: 'Easing.js', src: 'libs/easing.js', version: '0.1.0' }]);
   const html = renderRuntimeHtml({
     id: '2026-12-24-test',
     title: '<My "Sketch">',

@@ -140,10 +140,15 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
   - **操作行（見出しなし・説明文なし）**: `THUMBNAIL`（右側のカメラアイコンで現在のプレビューフレームを保存）、`PUBLIC`（公開ギャラリーに表示）、`CODE VIEW`（読み取り専用のソース閲覧を許可）。
   - 最下部（ドロワー下端）に `DELETE SKETCH`（文字のみ・確認あり、`margin-top: auto` で下端に固定）。ID 表示はありません。入力欄は薄いグレーの塗り（`--surface`）で、フォーカス・ホバーで少し濃くなります。テキスト系はフォーカスが外れたタイミングで即保存されます。
 - **LIB**:
-  - 登録済みライブラリの一覧（見出しなし）。`p5.js` は常に有効（CORE）、`p5.sound.js` / `Easing.js` / 追加したライブラリは **チェックボックス** でこの作品での ON/OFF を切り替えます。同じ一覧がどの作品の LIB からでも表示され、チェックボックスで有効化できます。`×` ボタンで登録解除（`libs/` のファイルと全作品の ON 設定からも除去）。
-  - **タブの右クリック**: コードタブを右クリックすると `ADD TO LIBRARY`（登録済みなら `UPDATE LIBRARY`）が選べ、そのファイルを `libs/` と `libs/registry.json` に登録/更新します（未保存変更は先に保存。`p5.min.js` など組み込み名は登録不可）。登録済みのライブラリには `REMOVE LIBRARY` も表示されます。登録後は他の作品の LIB 一覧にも同じように表示され、チェックボックスで ON/OFF できます。
-  - **ドロップで追加**: `.js` ファイルを **LIB パネルへドラッグ＆ドロップ**するとライブラリとして登録されます（ドラッグ中は `DROP TO ADD LIBRARY` の緑オーバーレイを表示）。同名の既存ローカルライブラリは内容を更新します。
+  - 登録済みライブラリの一覧（見出しなし）。`p5.js` は常に先頭で読み込まれる組み込みライブラリなので一覧には表示しません。`p5.sound.js` / `Easing.js` / 追加したライブラリは **チェックボックス** でこの作品での ON/OFF を切り替えます。同じ一覧がどの作品の LIB からでも表示されます。
+  - 各行は `チェックボックス / 名前 / v0.1.0` の並びで、バージョンは右端に固定幅・右揃えで表示します（× ボタンは置きません）。登録解除は行の右クリック → `REMOVE`（確認あり）。
+  - **バージョン管理**: バージョンは `MAJOR.MINOR.PATCH`。新規登録は **`v0.1.0`** から開始します。更新時は内容を比較し、変わっていれば PATCH を自動で +1（`v0.1.0` → `v0.1.1`）、同一内容なら書き換えずバージョンも上げません（`LIB_UNCHANGED`）。バージョンはライブラリ（`libs/`）単位で全作品共通です。過去のコードは Git 履歴で追えます。
+  - **ライブラリ行の右クリック**: `SET VERSION`（`MAJOR.MINOR.PATCH` を入力して上書き。先頭の `v` は省略可、不備は `VERSION_ERR`）と `REMOVE`。`UPDATE FROM SOURCE` は置きません。
+  - **REMOVE の挙動**: 使っていないスケッチの LIB 一覧からは消えます。すでにそのライブラリを ON にしているスケッチがある場合は、`libs/` のファイルと `registry.json` のエントリを「退避（`retired`）」として残し、既存スケッチはそのまま動き続けます（スナップショットは消えません。既存スケッチの `libraries` 設定も変更しません）。退避されたライブラリは、それを使っているスケッチの LIB 一覧には残ってチェックも外せますが、使っていないスケッチの LIB 一覧には表示されません。どのスケッチも使っていない場合は `registry.json` から削除し、ローカルの `libs/<file>.js` も削除します。退避されたライブラリを同じ名前で再登録すると復帰します。
+  - **タブの右クリック**: コードタブを右クリックすると `ADD TO LIBRARY`（登録済みなら `UPDATE LIBRARY`）が選べ、そのファイルを `libs/` と `libs/registry.json` にスナップショット登録/更新します（未保存変更は先に保存。`p5.min.js` など組み込み名は登録不可）。登録済みのライブラリには `REMOVE LIBRARY` も表示されます。登録後は他の作品の LIB 一覧にも同じように表示され、チェックボックスで ON/OFF できます。元スケッチを編集しても自動追従はしません。
+  - **ドロップで追加**: `.js` ファイルを **LIB パネルへドラッグ＆ドロップ**するとライブラリとして登録/更新されます（ドラッグ中は `DROP TO ADD LIBRARY` の緑オーバーレイを表示）。同名の既存ローカルライブラリは内容が変わっていれば PATCH を上げて更新します。
   - コマンドパレットの `Library: Add active tab from sketch` でも現在のアクティブタブを登録/更新できます。
+  - **ビューアのコード表示**: `CODE VIEW` が有効な作品では、読み取り専用コードパネルのタブにスケッチのファイルに加えて、その作品で ON になっているローカルライブラリ（`Easing.js` など。組み込み p5 とリモート URL は除外）を表示し、`libs/<file>.js` の中身を閲覧できます。
 - **FILES（共有アセット）**: `assets/` は**全スケッチ共有**のライブラリです。上部のパンくず（`ASSETS / images / ...`）でフォルダを移動します。ツリーの**空きスペースを右クリック**すると `NEW FOLDER` / `UPLOAD` のメニューが出て、現在のフォルダにサブフォルダ作成（`images/`, `fonts/` などのネスト可）やアップロードができます。`.js` は従来どおりコードタブになります。常設のアップロード枠や `NEW FOLDER` 行はありません。
   - **OS からのドロップ**: ファイルを**空きスペースにドロップ**すると現在のフォルダへアップロードされます（ドラッグ中は `DROP TO UPLOAD` と保存先パスの緑オーバーレイを表示）。**フォルダ行やパンくずにドロップ**すると、そのフォルダへ直接アップロードされます。
   - **ドラッグで移動**: ファイル名（`.asset-name`）またはフォルダ名（`.asset-folder-open`）をドラッグし、移動先のフォルダ行もしくはパンくず（`ASSETS` や上位フォルダ）へドロップすると移動できます。ドロップ先は `#0f0` でハイライトされ、同じ移動で参照も自動更新されます（自分自身・配下フォルダ・現在の親フォルダへのドロップは何もしません）。
@@ -167,7 +172,7 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 - フォルダ名は `[A-Za-z0-9][A-Za-z0-9_-]*`（40文字まで、最大 8 階層）。アセットのファイル名はアップロード時に URL 安全な ASCII 名へ変換されます（`My Photo (1).PNG` → `My_Photo_1.png`）。同じフォルダ内の同名ファイルは `-2` が付きます。
 - 対応アセット拡張子: `png jpg jpeg gif webp svg ttf otf woff woff2 json csv txt frag vert glsl mp3 wav ogg m4a mp4 webm`（1 ファイル最大 20MB）。`.js` はコードタブへ。
 - 自動書き換えはコード内の `assets/...` 文字列（コメント含む）が対象です。`'assets/images/' + name` やテンプレート補間 `${...}` で組み立てたパス、`libs/` のコード、JSON などのアセット内に書かれたパスは追従しません。フォルダ改名は `assets/<folder>/` プレフィックス一致で配下の静的パスをまとめて更新します。
-- ライブラリ: 同梱の `Easing.js` と `p5.sound.js` が最初から登録済みです。自作クラスは `libs/` に `.js` として置くか、コードタブの右クリック（`ADD TO LIBRARY`）または `.js` ファイルを LIB パネルへドロップして登録し、各作品の LIB 一覧でチェックボックスを ON にするとグローバルに使えます（例: `libs/easing.js`）。リモート URL のライブラリは CDN 等から直接読み込まれます（オフラインでは使えません）。
+- ライブラリ: 同梱の `Easing.js` と `p5.sound.js` が最初から登録済みです。自作クラスは `libs/` に `.js` として置くか、コードタブの右クリック（`ADD TO LIBRARY` / `UPDATE LIBRARY`）または `.js` ファイルを LIB パネルへドロップして登録し、各作品の LIB 一覧でチェックボックスを ON にするとグローバルに使えます（例: `libs/easing.js`）。登録はスナップショットで、新規は `v0.1.0` から始まり、内容を更新すると PATCH が自動で上がります（同一内容なら据え置き、`SET VERSION` で手動上書きも可能）。LIB から `REMOVE` しても、使用中のスケッチがある場合はそのスナップショットが残り、既存スケッチは動き続けます。リモート URL のライブラリは CDN 等から直接読み込まれます（オフラインでは使えません）。
 
 ## データ構造
 
@@ -283,7 +288,7 @@ git switch main && git pull --ff-only
 - パスは ID / ファイル名 / フォルダ名のホワイトリスト検証に加え、`path.resolve` 後のルート内チェックと symlink 拒否を実施。ファイル書き込みは一時ファイル + rename のアトミック書き込み、サイズ上限あり（コード 1MB / ライブラリ 8MB / アセット 20MB）。共有アセットの API は `/api/assets` 以下（`listAssetLibrary` / `uploadAsset` / `createAssetFolder` / `renameAssetPath` / `assetUsage` / `deleteAssetPath`）に集約し、旧 per-sketch の `sketches/<id>/assets` は廃止しました。
 - プレビュー iframe は `sandbox="allow-scripts allow-downloads allow-pointer-lock"`（`allow-same-origin` なし）で親ページ・API から隔離。実行に必要な静的 GET（`/sketches/*`、`/libs/*`）のみ `Access-Control-Allow-Origin: *` を返します。ローカル撮影用のブリッジは dev の `__preview.html` にだけ注入し、`postMessage` で canvas の 600×600 WebP を親へ返します（公開 `index.html` には含めず `verify-dist` が検査）。
 - `verify-dist` は、`dist/` に非公開作品・`sketch.json`・非公開サムネイル・API 文字列・CodeMirror / エディタコード・クイックピック / ライブラリ登録系のローカル実装が含まれていないことを検査し、1 件でもあればビルドを失敗させます。
-- ローカル専用 API には `POST /api/libs`（`.js` アップロード）、`POST /api/libs/from-sketch`（作品の保存済み `.js` をライブラリ登録/更新）、`POST /api/sketches/:id/thumbnail`（`image/webp` の現在フレーム保存）があり、どれも /api のループバック + `x-5ketch-local` ガードと検証を通ります。
+- ローカル専用 API には `POST /api/libs`（`.js` アップロード）、`PUT /api/libs/:id/version`（ライブラリのバージョン手動設定）、`DELETE /api/libs/:id`（未使用なら削除、使用中なら `retired` 化して既存スケッチ用に保持）、`POST /api/libs/from-sketch`（作品の保存済み `.js` をライブラリ登録/更新）、`POST /api/sketches/:id/thumbnail`（`image/webp` の現在フレーム保存）があり、どれも /api のループバック + `x-5ketch-local` ガードと検証を通ります。
 - カラーは固定（変更 UI・`localStorage` 保存なし）。作品コードは sandbox iframe 内のため親の `localStorage` や dev API にアクセスできません。
 
 ## 参考

@@ -1,5 +1,5 @@
 import { buildReadOnlyCode } from './code-view';
-import { fetchSketchCode } from './data';
+import { fetchLibraryCode, fetchSketchCode } from './data';
 import { icon } from './icons';
 import { createSketchFrame, el, previewUrl } from './util';
 import type { SketchSummary, View } from './types';
@@ -52,42 +52,63 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
   let codePanel: HTMLElement | null = null;
   let codeBody: HTMLElement | null = null;
   let codeTabs: HTMLElement | null = null;
-  let activeCodeFile = current.files[0] ?? 'sketch.js';
   let codeRequest = 0;
   const codeCache = new Map<string, string>();
+
+  interface CodeTab {
+    key: string;
+    label: string;
+    load: () => Promise<string>;
+  }
+
+  const codeFiles: CodeTab[] = [
+    ...current.files.map((file) => ({
+      key: `sketch:${file}`,
+      label: file,
+      load: () => fetchSketchCode(current.id, file),
+    })),
+    ...(current.localLibraries ?? []).map((lib) => ({
+      key: `library:${lib.src}`,
+      label: lib.name,
+      load: () => fetchLibraryCode(lib.src),
+    })),
+  ];
+  let activeCodeKey = codeFiles[0]?.key ?? '';
 
   function renderCodeTabs(): void {
     if (!codeTabs) return;
     codeTabs.replaceChildren();
-    for (const file of current.files) {
+    for (const tabDef of codeFiles) {
       const tab = el(
         'button',
         {
-          class: `ro-tab${file === activeCodeFile ? ' active' : ''}`,
+          class: `ro-tab${tabDef.key === activeCodeKey ? ' active' : ''}`,
           type: 'button',
           role: 'tab',
-          'aria-selected': String(file === activeCodeFile),
+          'aria-selected': String(tabDef.key === activeCodeKey),
         },
-        file,
+        tabDef.label,
       );
-      tab.addEventListener('click', () => void selectCodeFile(file));
+      tab.addEventListener('click', () => void selectCodeTab(tabDef.key));
       codeTabs.append(tab);
     }
   }
 
-  async function selectCodeFile(name: string): Promise<void> {
+  async function selectCodeTab(key: string): Promise<void> {
     if (!codeBody) return;
-    activeCodeFile = name;
+    const tabDef = codeFiles.find((item) => item.key === key);
+    if (!tabDef) return;
+    activeCodeKey = key;
     renderCodeTabs();
     codeRequest += 1;
     const requestId = codeRequest;
     const body = codeBody;
     body.replaceChildren(el('div', { class: 'code-note' }, 'LOADING'));
     try {
-      let code = codeCache.get(name);
+      let code = codeCache.get(key);
       if (code === undefined) {
-        code = await fetchSketchCode(current.id, name);
-        codeCache.set(name, code);
+        code = await tabDef.load();
+        codeCache.set(key, code);
       }
       if (requestId !== codeRequest) return;
       body.replaceChildren(buildReadOnlyCode(code));
@@ -107,7 +128,7 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
       codeBody,
     );
     viewEl.append(codePanel);
-    void selectCodeFile(activeCodeFile);
+    void selectCodeTab(activeCodeKey);
   }
 
   function closeCodePanel(): void {
