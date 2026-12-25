@@ -1,7 +1,7 @@
 import { buildReadOnlyCode } from './code-view';
 import { fetchSketchCode } from './data';
 import { icon } from './icons';
-import { createSketchFrame, el, previewUrl, showToast } from './util';
+import { createSketchFrame, el, previewUrl } from './util';
 import type { SketchSummary, View } from './types';
 
 export interface ViewerOptions {
@@ -165,13 +165,6 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
     );
   }
 
-  const fullBtn = el(
-    'button',
-    { class: 'h-btn icon-btn', type: 'button', title: 'Fullscreen', 'aria-label': 'Fullscreen' },
-    icon('full', 18),
-  );
-  right.append(fullBtn);
-
   const header = el('header', { class: 'header' }, left, right);
 
   const frame = createSketchFrame(current.title);
@@ -190,18 +183,6 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
   }
 
   const viewEl = el('section', { class: 'viewer-view' }, frame);
-
-  fullBtn.addEventListener('click', () => {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => undefined);
-      return;
-    }
-    if (viewEl.requestFullscreen) {
-      void viewEl.requestFullscreen().catch(() => showToast('FULL_ERR'));
-    } else {
-      showToast('FULL_ERR');
-    }
-  });
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const mod = event.metaKey || event.ctrlKey;

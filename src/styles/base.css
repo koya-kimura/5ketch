@@ -533,16 +533,6 @@ a:focus-visible,
   overflow: hidden;
 }
 
-.viewer-view:fullscreen {
-  width: 100vw;
-  height: 100vh;
-  background: #000;
-}
-
-.viewer-view::backdrop {
-  background: #000;
-}
-
 .viewer-frame {
   position: absolute;
   inset: 0;
