@@ -269,12 +269,6 @@ a:focus-visible,
 
 .gallery-watermark-char {
   display: inline-block;
-  pointer-events: auto;
-  cursor: default;
-}
-
-.gallery-watermark-char:hover {
-  color: var(--signal);
 }
 
 .physics-params {
