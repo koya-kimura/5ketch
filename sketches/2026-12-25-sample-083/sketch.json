@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-25-sample-083",
+  "title": "SAMPLE 083",
+  "createdAt": "2026-12-25",
+  "tags": [
+    "sample",
+    "generated"
+  ],
+  "license": "CC0-1.0",
+  "public": true,
+  "showCode": true,
+  "libraries": [],
+  "files": [
+    "sketch.js"
+  ]
+}
