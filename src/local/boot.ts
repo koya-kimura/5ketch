@@ -5,6 +5,7 @@ import { createErrorView, showToast } from '../app/util';
 import { mountViewer } from '../app/viewer';
 import { api, errorText } from './api';
 import { createStudio } from './studio';
+import { captureAndSaveThumbnail } from './thumbnail';
 
 type Route = { name: 'gallery' } | { name: 'viewer'; id: string } | { name: 'edit'; id: string };
 
@@ -38,7 +39,21 @@ export async function bootLocal(root: HTMLElement): Promise<void> {
     if (route.name === 'viewer') {
       const sketch = manifest.sketches.find((item) => item.id === route.id) ?? null;
       return {
-        view: mountViewer({ sketch, local: true }),
+        view: mountViewer({
+          sketch,
+          local: true,
+          onCaptureThumbnail: sketch
+            ? async (frame) => {
+                try {
+                  await captureAndSaveThumbnail(sketch.id, frame);
+                  showToast('THUMB_SAVED');
+                } catch (error) {
+                  const code = error instanceof Error ? error.message : 'FAILED';
+                  showToast(`THUMB_ERR: ${code}`);
+                }
+              }
+            : undefined,
+        }),
         title: sketch ? `${sketch.title} — 5KETCH` : 'NOT FOUND — 5KETCH',
       };
     }

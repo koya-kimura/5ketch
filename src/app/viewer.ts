@@ -9,9 +9,10 @@ import type { SketchSummary, View } from './types';
 export interface ViewerOptions {
   sketch: SketchSummary | null;
   local?: boolean;
+  onCaptureThumbnail?: (frame: HTMLIFrameElement) => Promise<void> | void;
 }
 
-export function mountViewer({ sketch, local = false }: ViewerOptions): View {
+export function mountViewer({ sketch, local = false, onCaptureThumbnail }: ViewerOptions): View {
   const drawer = new Drawer();
   const setBtn = el(
     'button',
@@ -184,6 +185,22 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
     );
   }
 
+  let captureBtn: HTMLButtonElement | null = null;
+  if (local && onCaptureThumbnail) {
+    captureBtn = el(
+      'button',
+      {
+        class: 'h-btn icon-btn',
+        type: 'button',
+        title: 'Capture thumbnail (Cmd/Ctrl+Alt+T)',
+        'aria-label': 'Capture thumbnail',
+      },
+      icon('capture', 18),
+    );
+    captureBtn.addEventListener('click', () => void captureThumb());
+    right.append(captureBtn);
+  }
+
   const fullBtn = el(
     'button',
     { class: 'h-btn icon-btn', type: 'button', title: 'Fullscreen', 'aria-label': 'Fullscreen' },
@@ -217,6 +234,19 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
   frame.classList.add('viewer-frame');
   frame.src = previewUrl(current.previewUrl);
 
+  let thumbnailBusy = false;
+  async function captureThumb(): Promise<void> {
+    if (thumbnailBusy || !onCaptureThumbnail) return;
+    thumbnailBusy = true;
+    if (captureBtn) captureBtn.disabled = true;
+    try {
+      await onCaptureThumbnail(frame);
+    } finally {
+      thumbnailBusy = false;
+      if (captureBtn) captureBtn.disabled = false;
+    }
+  }
+
   const hud = el('div', { class: 'preview-hud' });
   hud.append(el('span', { class: 'hud-item', title: 'Created' }, current.createdAt));
   if (current.tags.length > 0) {
@@ -241,9 +271,22 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
   });
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    const mod = event.metaKey || event.ctrlKey;
+    if (mod && event.altKey && !event.shiftKey && event.code === 'KeyT' && onCaptureThumbnail) {
+      event.preventDefault();
+      void captureThumb();
+      return;
+    }
     if (event.key === 'Escape' && codeOpen && !drawer.current) toggleCode(false);
   };
   window.addEventListener('keydown', onKeyDown);
+
+  const onFrameMessage = (event: MessageEvent): void => {
+    if (event.source !== frame.contentWindow) return;
+    const data = event.data as { type?: unknown } | null;
+    if (data && data.type === '5ketch:capture-shortcut') void captureThumb();
+  };
+  if (local && onCaptureThumbnail) window.addEventListener('message', onFrameMessage);
 
   const rootEl = el('div', {}, header, el('main', { class: 'workspace' }, viewEl), drawer.el);
 
@@ -251,6 +294,7 @@ export function mountViewer({ sketch, local = false }: ViewerOptions): View {
     el: rootEl,
     destroy() {
       window.removeEventListener('keydown', onKeyDown);
+      if (local && onCaptureThumbnail) window.removeEventListener('message', onFrameMessage);
       codeRequest += 1;
       drawer.destroy();
     },

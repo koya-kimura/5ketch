@@ -6,7 +6,7 @@
 
 - 個人用の p5.js 制作環境（**ローカル制作モード**）と、その作品を載せる静的ポートフォリオ（**Web公開モード**）を 1 リポジトリで提供する。
 - サーバー常駐・DB・認証は持たない。公開先は **GitHub Pages**（静的 `dist/`）。
-- 参考: [koya-kimura/p5-editor](https://github.com/koya-kimura/p5-editor)（作品=1ディレクトリ、共通 lib、相対パスで動く静的スケッチ）。UI は提供されたデザインプロトタイプ準拠（1px 罫線・余白/角丸/影なし・文字極少）。
+- 参考: [koya-kimura/p5-editor](https://github.com/koya-kimura/p5-editor)（作品=1ディレクトリ、共通 lib、相対パスで動く静的スケッチ）。UI は白地・黒文字・固定シグナル `#0f0` のミニマルデザイン（余白/角丸/影なし・囲い/罫線は最小限・文字極少・アイコンは1文字漢字フォント）。
 
 ## コマンド
 
@@ -58,11 +58,11 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 | `sketches/<id>/` | 作品データ。`sketch.json` + ルート直下 `.js`（`files` 順 = タブ順 = 実行順）+ `assets/` | `public:true` のみ（`sketch.json` は除く） |
 | `sketches/_template/sketch.js` | 新規作品の雛形 | 含まれない |
 | `libs/` | `registry.json` とライブラリ実体。p5 コアは `builtin` | 公開作品が使うローカル lib + builtin のみ `dist/libs/` |
-| `shared/` | ブラウザ/Node 共用の純粋ロジック（`licenses` / `validate` / `runtime`）。Node API・DOM 依存を持ち込まない | バンドルされる |
+| `shared/` | ブラウザ/Node 共用の純粋ロジック（`licenses` / `validate` / `runtime`）。Node API・DOM 依存を持ち込まない。`renderRuntimeHtml({ thumbnailBridge })` は dev プレビュー用の撮影ブリッジを任意で注入 | バンドルされる |
 | `server/store.mjs` | fs 操作、検証、パス封じ込め、マニフェスト、実行 HTML 生成 | 含まれない |
 | `server/local-plugin.mjs` | dev 専用 HTTP ミドルウェア（`/api`、`/data/sketches.json`、`/sketches`、`/libs`） | 含まれない |
 | `src/app/` | 公開共通 UI（`gallery.ts` / `gallery-boids.ts` の Boids 円形シーン・サイズパラメータ・パラメータパネル・`icons.ts`、ビューア、テーマ、RO コード表示、ルーター） | 含まれる |
-| `src/local/` | エディタ（`studio.ts`）、API クライアント（`api.ts`）、ローカルルーター（`boot.ts`）、クイックピック（`quick-pick.ts`）、ショートカット定義（`shortcuts.ts`） | **含まれない** |
+| `src/local/` | エディタ（`studio.ts`）、API クライアント（`api.ts`）、ローカルルーター（`boot.ts`）、クイックピック（`quick-pick.ts`）、ショートカット定義（`shortcuts.ts`）、フレーム撮影（`thumbnail.ts`） | **含まれない** |
 | `src/styles/base.css` | テーマ変数・公開共通レイアウト | 含まれる |
 | `src/styles/studio.css` | エディタ・ドロワー内ローカル UI | 含まれない |
 | `scripts/` | `build-static` / `verify-dist` / `new-sketch` / `vendor-p5` / `capture-thumbnails` | — |
@@ -75,7 +75,9 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 - **アセット名**: `^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$`。アップロード時 `sanitizeAssetName` で変換し、`assets/` 直下に保存。許可拡張子は `ASSET_EXTS`（`shared/validate.mjs`）。`.js` はタブ追加へ回す。
 - **ライブラリ ID**: `^[a-z0-9][a-z0-9-]{0,40}$`。ローカルは `src: "libs/<file>.js"`、リモートは `url: "https://..."`。p5 のみ `builtin: true` で先頭固定・削除不可。`sketch.json.libraries` に p5 は保存しない。LIB の `FROM SKETCH` は `POST /api/libs/from-sketch` で保存済みの任意作品ファイルを `addLocalLibrary` 経由で登録・更新する（`GET /api/sketch-files` が選択肢）。
 - **メタデータ**: `normalizeMeta()` が唯一の正規化経路。`id` と `files` はファイル API 側が所有し、`saveSketchMeta` は `files` を無視する。boolean（`public` / `showCode`）は厳密に boolean のみ採用。tags は最大 12（各 24 文字、重複除去）。ピン留めの概念は廃止し、`pinned` などの未知フィールドは無視する。
-- **サムネイル**: ギャラリーは `sketches/<id>/thumb.webp`（600×600 WebP、`scripts/capture-thumbnails.mjs` が保存）だけを表示する。`saveSketchThumbnail` / `hasSketchThumbnail` 経由で扱い、manifest の `thumbUrl` は dev では存在する全作品、public では public 作品のみ。ビルドは public の `thumb.webp` だけを `dist/sketches/<id>/` にコピーする。
+- **サムネイル**: ギャラリーは `sketches/<id>/thumb.webp`（600×600 WebP）だけを表示する。`saveSketchThumbnail`（WebP の RIFF/WEBP マジックを検証）/ `hasSketchThumbnail` 経由で扱い、manifest の `thumbUrl` は dev では存在する全作品、public では public 作品のみ。ビルドは public の `thumb.webp` だけを `dist/sketches/<id>/` にコピーする。
+  - **現在フレーム撮影**: ローカルのビューア / エディタで `Mod+Alt+T`（ヘッダーの `撮` ボタン、コマンドパレット）。`buildRuntimePreviewHtml` が `thumbnailBridge: true` で注入する iframe 内スクリプトが、最新の canvas を中央正方形 600×600 WebP に変換し `postMessage`（`5ketch:thumbnail`）で返す。親の `captureAndSaveThumbnail` → `POST /api/sketches/:id/thumbnail` → `saveSketchThumbnail`。親の keydown が届かない iframe フォーカス時は iframe 側が `5ketch:capture-shortcut` を親へ送る。WebGL は p5 の `registerMethod('post')` で描画直後に読む。公開 `index.html` は bridge なしで、`verify-dist` が `5ketch:capture-thumbnail` を禁止マーカーとして検査する。
+  - `scripts/capture-thumbnails.mjs`（`npm run thumbnails`）は Playwright で 600×600 ビューポートを再描画して一括撮影する別経路。
 - **ライセンス**: `shared/licenses.mjs` の ID のみ（`CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, `CC-BY-NC-4.0`, `MIT`, `ARR`）。追加時は同ファイルに `id / short / name / url` を追加。
 - **実行順**: `p5（builtin） → ON のライブラリ（registry 順） → コードタブ（files 順）`。`shared/runtime.mjs` の `runtimeLibs` / `renderRuntimeHtml` が唯一の生成元。dev は `sketches/<id>/__preview.html`、本番は `sketches/<id>/index.html`（どちらも `../../libs/<file>` と `./<tab>.js` を参照）。
 - **classic script 前提**: 作品コードは import/export なしのグローバル共有。ES module にはしない。
@@ -87,25 +89,25 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 
 ## UI / デザイン規約
 
-- 余白（レイアウトの gap）・角丸・影は使わない。区切りは 1px の罫線。ラベルは短い英字 / 記号中心。Jost Variable（`@fontsource-variable/jost`）をアプリ全体のフォントにし、和文はシステムフォントへフォールバックする。
+- 余白（レイアウトの gap）・角丸・影は使わない。罫線・枠は最小限（残すのは右ドロワー / コードパネルの左 1px 線とギャラリーの円枠のみ）。ラベルは短い英字中心、アイコンは1文字漢字のフォントグリフ。Jost Variable（`@fontsource-variable/jost`）をアプリ全体のフォントにし、和文はシステムフォントへフォールバックする。
 - 色は必ず CSS 変数（`--bg --surface --border --text --muted --accent --accent-text --signal --signal-text --syn-kw --syn-fn --syn-str --syn-num --syn-com`）。新しい色をハードコードしない。iframe 内のスケッチ背景 `#000` は例外。`--signal: #0f0` / `--signal-text: #000` はギャラリーとエディタ共通の固定シグナル色（テーマの `--accent` とは別、`THEME_TOKENS` には入れない）。
 - テーマ既定値は `src/app/theme.ts` の `THEME_TOKENS` と `base.css` の `:root` の両方を同期。既定は **白地 `#ffffff`・黒文字・緑アクセント `#15803d`**。保存キーは `5ketch.theme.v2`（`localStorage`、ブラウザごと）。旧 `v1` のダークテーマは読み込まない。
-- UI テキストは日本語にしない（プロトタイプ同様の短い英字）。ドキュメントは日本語。操作類は `src/app/icons.ts` の SVG アイコン中心（設定・パネル・再生・表示モード・閉じる `×` は他より少し大きく 15〜20px）。
+- UI テキストは日本語にしない（プロトタイプ同様の短い英字）。ドキュメントは日本語。操作類は `src/app/icons.ts` の **1文字漢字フォントグリフ**（SVG ではない）。`icon(name, size)` は `<span class="ico" style="--ico-size:...">漢</span>` を返し、`.ico` は `width` / `height` / `font-size` を `var(--ico-size)` にした inline-flex。マッピング: close=閉 / settings=設 / library=庫 / files=資 / meta=情 / play=再 / code=文 / split=分 / full=全 / plus=加 / back=戻 / copy=写 / trash=削 / reset=復 / edit=編 / upload=送 / external=外 / search=検 / capture=撮。ギャラリーの NEW ボールは `加` を `40cqmin` で拡大する。
 - **ギャラリーの初期画面は Boids 円形シーン**（静的グリッド画面なし・落下モーションなし）。`gallery.ts` はマウント時に自動で `startBoids()` し、全作品 + ローカルの NEW ボール5個を Boids ボディとして動かし続ける。`Space` のたびに現在の `SIZE` のまま新しいランダムな位置・速度で再シードする。重力・床・左右の壁・硬い円衝突・線分コリジョンはない。
 - **円形マスク**: `.grid-card` は `clip-path: circle(40% at 50% 50%)`（箱の 80% 直径）。`gallery-boids.ts` の `CIRCLE_MASK_RATIO = 0.8` と対応し、`gallery.ts` は transform の translate のみを毎フレーム反映する（回転なし）。
 - **サイズ**: 単一の `SIZE` パラメータ（px、20〜400、既定 **65** = 以前の最小 50px の約 1.3 倍、`DEFAULT_BOID_SIZE`）。`stepScene` が毎フレーム現在の `SIZE` を全ボディとカードの幅・高さへ同期するため、実行中でも即時反映される。円半径は `size * 0.4`（`CIRCLE_MASK_RATIO`）。
 - **Boids パラメータ**: `DEFAULT_BOIDS_PARAMS`（MAX_SPEED/MAX_FORCE/SEP_WEIGHT/ALIGN_WEIGHT/COHESION_WEIGHT/SEP_RADIUS/ALIGN_RADIUS/COHESION_RADIUS/BOUNDARY_RADIUS/BOUNDARY_WEIGHT/SIZE）。`Shift` で右上の `.physics-params`（タイトル無し・18px = 1.5倍）をトグル表示（下レイヤー、`pointer-events` はカード以外透過）。開くと先頭 MAX_SPEED を自動選択し、`↑`/`↓` で選択移動（先頭↔末尾ループ）、`←`/`→` で step 増減、行クリックでも選択。選択行は `.is-selected`（背景 `#0f0`・黒文字）。速度/力/重み/半径/境界/サイズはすべて実行中のシミュレーションへ即時反映される。`Space` は `SIZE` を維持したまま位置・速度を再シードする。
 - **Boids 計算**: `gallery-boids.ts` は提供 HLSL の `CalculateSteeringForce` / `CheckNeighborParticle` / `CalculateFlockAcceleration` / `ApplyBoundaryForce` を 2D 移植。各ステアリングは `normalize(dir) * maxSpeed - velocity` を `maxForce` でクランプし、分離・整列・結合を各重みで合成。`stepBoids` は半陰的 Euler で位置更新し、速度を `maxSpeed` 以下に制限する。
 - **境界の内向き引力**: 境界は `BOUNDARY_RADIUS` を画面端 1.0 の拡大率とした矩形範囲（既定 1.12 = 画面外に少し余白を含む）。範囲内は境界加速度 0、範囲外は中心方向を向く目標速度 `maxSpeed` と現在速度の差を `maxForce` でクランプし、`BOUNDARY_WEIGHT` 倍して加える。ハードな壁はなく、円は画面外へ出てから戻る。
-- **ドラフト / NEW ボール**: ドラフトカードは `.is-draft` と `.grid-draft-ring`（`#0f0` 5px 円枠、DRAFT の文字バッジは出さない）、NEW は `.grid-new` を5個生成して `.grid-new-ring`（`#0f0` 4px円枠）+ `#0f0` の `+` アイコンのみ（`NEW` 文字なし、背景は `var(--bg)` の白）。
+- **ドラフト / NEW ボール**: ドラフトカードは `.is-draft` と `.grid-draft-ring`（`#0f0` 5px 円枠、DRAFT の文字バッジは出さない）、NEW は `.grid-new` を5個生成して `.grid-new-ring`（`#0f0` 4px円枠）+ `#0f0` の `加`（1文字漢字フォント）のみ（`NEW` 文字なし、背景は `var(--bg)` の白）。
 - **5ketch ホバー**: `.gallery-watermark` の文字は `.gallery-watermark-char` として1文字ずつ span にし、各 span が `pointer-events: auto` と `:hover { color: #0f0; }` を持つ（親は pointer-events none）。ギャラリー内の「緑」（ドラフト枠 / NEW ボール / パラメータ選択 / 文字ホバー）はすべて `#0f0`。テーマの `--accent`（既定 `#15803d`）とは別物。
 - **背景 `5ketch`**: `.gallery-watermark` が白地中央に Jost・黒の大きな `5ketch` を z-index 0 で表示。パラメータパネルも同じ下レイヤー。カードは円形マスクで z-index 1（`.grid-view` は `pointer-events: none`、`.grid-card` のみ auto）。
 - **ギャラリーに設定アイコンを置かない**: `gallery.ts` はヘッダーも歯車ボタンも Drawer も持たない。テーマ設定はビューア / スタジオの歯車からのみ。公開ギャラリーも同じ。
 - **静的サムネイルのみ**: ギャラリーは `<img class="grid-thumb" loading="lazy">` だけを表示し、ライブ iframe / IntersectionObserver を置かない。Boids で動いていても pointerdown で即座に作品 / NEW ボールを開く（キーボードは Enter / Space）。rAF は Boids の間は動き続け、破棄で停止する。
-- ショートカット（コマンドパレット `Mod+Shift+P`/F1、クイックオープン `Mod+P`、タブ移動、表示モード、行操作など）は `src/local/quick-pick.ts` / `shortcuts.ts` / `studio.ts` のみ。一覧はローカル SETTINGS に表示し、公開 SETTINGS はテーマのみ。
+- ショートカット（コマンドパレット `Mod+Shift+P`/F1、クイックオープン `Mod+P`、サムネイル撮影 `Mod+Alt+T`、タブ移動、表示モード、行操作など）は `src/local/quick-pick.ts` / `shortcuts.ts` / `studio.ts` と、ビューアのローカルコールバック。一覧はローカル SETTINGS に表示し、公開 SETTINGS はテーマのみ。
 - スタジオ・ビューアのヘッダーは高さ 40px 固定、ドロワーは右 280px 固定（ギャラリーではヘッダーがないので `drawer-full` で top 0）、トーストは右下。公開ヘッダーに編集系ボタン（META/LIB/FILES/EDIT 等）を出さない。
-- **エディタのデザインはギャラリー調に統一**: `base.css` のヘッダー／ドロワー／コードパネルは白地＋黒罫線、選択・アクティブは `background: var(--signal); color: var(--signal-text)`、ホバー／フォーカスは `2-4px` の `var(--signal)` アウトライン。`studio.css` のタブ・ステータス・ライブラリ／メタ／ドロワーも同じ規則。`editor-pane` には `.studio-watermark`（`5ketch`、opacity 0.07）を敷き、コマンドパレットの `.quick-pick-backdrop::before` に大きな `5ketch` を置く。プレビュー (`preview-pane` / `viewer-view`) は作品表示のため黒背景を維持する。
-- CodeMirror のテーマは `src/local/studio.ts`（`dark: false`）。背景は透明にしてエディタのウォーターマークを見せ、カーソル／アクティブ行番号／選択範囲／括弧マッチを `--text` / `--signal` で定義する。色は CSS 変数参照で定義する。
+- **エディタのデザインはギャラリー調に統一（ミニマル）**: 白地・黒文字・固定シグナル `#0f0`。囲い/罫線は最小限で、残す境界は `.drawer` と `.code-panel` の左 1px 線のみ。ヘッダー・タブ・ステータス・入力・ドロワー内の区切り線/枠はなくす。選択・アクティブ・ホバー・フォーカスは `background: var(--signal); color: var(--signal-text)` の塗り（パラメータ選択行と同じ）。入力フォーカスも同じ塗り。トグルは `.toggle-btn::before` の `ON` / `OFF` 文字で、枠やスライドノブを持たない。コード背景に `5ketch` ウォーターマークは置かない（`.studio-watermark` は廃止）。コマンドパレットの `.quick-pick-backdrop::before` に大きな `5ketch` は残す。プレビュー (`preview-pane` / `viewer-view`) は作品表示のため黒背景を維持する。
+- CodeMirror のテーマは `src/local/studio.ts`（`dark: false`）。背景は透明（ホストは白地）、`.cm-gutters` は罫線なし、カーソルは `--text`、アクティブ行は `--signal` の薄い塗り、アクティブ行番号は `--signal` 背景＋黒文字、選択範囲／括弧マッチは `--signal` の透過色。色は CSS 変数参照で定義する。
 
 ## ブランチ / 複数 PC
 
@@ -128,7 +130,7 @@ npm run build   # build-static + verify-dist まで通ること
 ```
 
 - パス検証・新 API・ビルドフィルタを触ったら `tests/` にテストを追加（fixture は `makeFixture()` の一時ディレクトリを使い、実リポジトリの `sketches/` を汚さない）。
-- ローカル UI を触ったら `npm run dev` で確認: ギャラリーは最初から円形サムネイルが Boids で漂い画面外へも出る（iframe なし・設定アイコンなし・背景 5ketch）→ 円クリックでビューア → 鉛筆アイコンでエディタ（保存 `Cmd/Ctrl+S`、`Cmd/Ctrl+Enter` で再実行）→ LIB トグル / FROM SKETCH 登録 → META 保存 → SETTINGS のショートカット一覧 → 削除。`Shift` でパラメータ表示、行クリックで `#0f0` ハイライト、上下キーで選択ループ、左右キーで値変更、`Space` で再シードも確認。Playwright 等で自動化する場合は一時作品を作り、終了時に削除する。
+- ローカル UI を触ったら `npm run dev` で確認: ギャラリーは最初から円形サムネイルが Boids で漂い画面外へも出る（iframe なし・設定アイコンなし・背景 5ketch）→ 円クリックでビューア → `編` ボタンでエディタ（保存 `Cmd/Ctrl+S`、`Cmd/Ctrl+Enter` で再実行）→ LIB トグル / FROM SKETCH 登録 → META 保存 → SETTINGS のショートカット一覧 → 削除。`Shift` でパラメータ表示、行クリックで `#0f0` ハイライト、上下キーで選択ループ、左右キーで値変更、`Space` で再シードも確認。ローカルビューア / エディタで `Cmd/Ctrl+Alt+T`（または `撮` ボタン）を押し、現在のプレビューフレームが `sketches/<id>/thumb.webp`（600×600 WebP）に保存されること、iframe フォーカス中でも効くことも確認。Playwright 等で自動化する場合は一時作品を作り、終了時に削除する。
 - 公開 UI / ビルドを触ったら `npm run build && npm run preview` で「NEW/META/LIB/FILES/EDIT/設定アイコンが無い」「`public:false` が無い」「非公開サムネイルが無い」「`/api` が無い」「ギャラリーは最初から円形静止画が Boids で動き iframe が無い」「Shift パラメータと Space 再シード・背景 5ketch」「作品を開くと iframe 内で p5 が動く」を確認。
 - サムネイル撮影スクリプトは Playwright（devDependency）を使う。ブラウザは初回のみ `npx playwright install chromium`。CI の build は撮影を行わず、既存の `thumb.webp` をコピーする。
 - 既知の無害なログ: sandbox iframe 内で p5 がセンサー機能を検出しようとして "Permissions policy violation: accelerometer…" を出すことがある（機能に影響なし）。

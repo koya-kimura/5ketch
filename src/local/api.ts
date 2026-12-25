@@ -123,6 +123,13 @@ export const api = {
     await request<{ ok: boolean }>('DELETE', `/api/sketches/${enc(id)}/assets/${enc(name)}`);
   },
 
+  saveThumbnail(id: string, blob: Blob): Promise<{ ok: boolean; path: string; size: number }> {
+    return request<{ ok: boolean; path: string; size: number }>('POST', `/api/sketches/${enc(id)}/thumbnail`, {
+      body: blob,
+      headers: { 'Content-Type': 'image/webp' },
+    });
+  },
+
   async deleteSketch(id: string): Promise<void> {
     await request<{ ok: boolean }>('DELETE', `/api/sketches/${enc(id)}`);
   },

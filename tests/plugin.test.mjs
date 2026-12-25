@@ -70,12 +70,46 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.match(previewHtml, /libs\/p5\.min\.js/);
     assert.ok(previewHtml.indexOf('p5.min.js') < previewHtml.indexOf('easing.js'));
     assert.ok(previewHtml.indexOf('easing.js') < previewHtml.indexOf('./sketch.js'));
+    assert.match(previewHtml, /5ketch:capture-thumbnail/);
 
     const thumbRes = await fetch(`${base}/sketches/${id}/thumb.webp`);
     assert.equal(thumbRes.status, 200);
     assert.equal(thumbRes.headers.get('content-type'), 'image/webp');
     assert.equal(thumbRes.headers.get('access-control-allow-origin'), '*');
     assert.equal(await thumbRes.text(), 'RIFFxxxxWEBP');
+
+    // Capture the current frame as a thumbnail from the local viewer / editor.
+    const newThumb = Buffer.from('RIFFyyyyWEBP');
+    const saveThumbRes = await fetch(`${base}/api/sketches/${id}/thumbnail`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'image/webp' },
+      body: newThumb,
+    });
+    assert.equal(saveThumbRes.status, 200);
+    const savedThumb = await saveThumbRes.json();
+    assert.equal(savedThumb.ok, true);
+    assert.equal(savedThumb.size, newThumb.length);
+    assert.equal(await (await fetch(`${base}/sketches/${id}/thumb.webp`)).text(), 'RIFFyyyyWEBP');
+    assert.equal(
+      (
+        await fetch(`${base}/api/sketches/${id}/thumbnail`, {
+          method: 'POST',
+          headers: { ...localHeaders, 'content-type': 'text/plain' },
+          body: newThumb,
+        })
+      ).status,
+      415,
+    );
+    assert.equal(
+      (
+        await fetch(`${base}/api/sketches/${id}/thumbnail`, {
+          method: 'POST',
+          headers: { ...localHeaders, 'content-type': 'image/webp' },
+          body: 'not-webp',
+        })
+      ).status,
+      400,
+    );
 
     const libRes = await fetch(`${base}/libs/easing.js`);
     assert.equal(libRes.status, 200);

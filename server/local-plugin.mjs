@@ -21,6 +21,7 @@ import {
   resolveInside,
   saveSketchFile,
   saveSketchMeta,
+  saveSketchThumbnail,
   uploadAsset,
 } from './store.mjs';
 import { isAssetName, isCodeFileName, isLibFileName, isSketchId } from '../shared/validate.mjs';
@@ -355,6 +356,17 @@ export function createLocalMiddleware(root) {
             const body = await readJson(req);
             const meta = saveSketchMeta(root, id, body);
             sendJson(res, 200, { meta });
+            return;
+          }
+
+          if (route.length === 3 && route[2] === 'thumbnail' && method === 'POST') {
+            const type = String(req.headers['content-type'] || '').toLowerCase();
+            if (!type.startsWith('image/webp')) {
+              throw new StoreError(415, 'BAD_CONTENT_TYPE', 'Expected image/webp');
+            }
+            const buffer = await readBody(req, LIMITS.thumbBytes);
+            const saved = saveSketchThumbnail(root, id, buffer);
+            sendJson(res, 200, { ok: true, path: saved.path, size: saved.size });
             return;
           }
 

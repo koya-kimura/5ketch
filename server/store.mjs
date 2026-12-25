@@ -430,6 +430,13 @@ export function saveSketchThumbnail(root, id, buffer) {
   readSketchMeta(root, id); // sketch must exist
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new StoreError(400, 'EMPTY_FILE', 'Empty thumbnail');
   if (buffer.length > LIMITS.thumbBytes) throw new StoreError(413, 'TOO_LARGE', 'Thumbnail is too large');
+  if (
+    buffer.length < 12 ||
+    buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+    buffer.toString('ascii', 8, 12) !== 'WEBP'
+  ) {
+    throw new StoreError(400, 'BAD_THUMBNAIL', 'Thumbnail must be a WebP image');
+  }
   writeFileAtomic(resolveInside(root, 'sketches', id, 'thumb.webp'), buffer);
   return { path: `sketches/${id}/thumb.webp`, size: buffer.length };
 }
@@ -633,5 +640,5 @@ export function buildRuntimePreviewHtml(root, id) {
   const meta = readSketchMeta(root, id);
   const registry = readRegistry(root);
   const libs = runtimeLibs(registry, meta.libraries);
-  return renderRuntimeHtml({ title: meta.title, libraries: libs, files: meta.files });
+  return renderRuntimeHtml({ title: meta.title, libraries: libs, files: meta.files, thumbnailBridge: true });
 }

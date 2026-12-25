@@ -50,6 +50,7 @@ import '../styles/studio.css';
 import { api, errorText } from './api';
 import { QuickPick, type QuickPickItem } from './quick-pick';
 import { SHORTCUT_GROUPS, keyLabel, shortcutText } from './shortcuts';
+import { captureAndSaveThumbnail } from './thumbnail';
 
 type Mode = 'code' | 'split' | 'full';
 
@@ -79,7 +80,6 @@ const editorTheme = EditorView.theme(
       backgroundColor: 'transparent',
       color: 'var(--muted)',
       border: 'none',
-      borderRight: '1px solid var(--border)',
     },
     '.cm-lineNumbers .cm-gutterElement': {
       padding: '0 8px 0 12px',
@@ -333,14 +333,47 @@ export async function createStudio(sketchId: string): Promise<View> {
   });
   const statusPos = el('span', { class: 'status-pos' }, 'LN 1 / COL 1');
   const statusBar = el('div', { class: 'editor-status' }, statusFile, statusState, statusPos);
-  const watermark = el('div', { class: 'studio-watermark', 'aria-hidden': 'true' }, '5ketch');
-  const editorPane = el('div', { class: 'editor-pane' }, watermark, tabbar, editorHost, statusBar);
+  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost, statusBar);
 
   const previewFrame = createSketchFrame(`${meta.title} preview`);
   previewFrame.classList.add('preview-frame');
   previewFrame.src = devPreviewUrl();
   const hud = el('div', { class: 'preview-hud' });
   const previewPane = el('div', { class: 'preview-pane' }, previewFrame, hud);
+
+  let thumbnailBusy = false;
+  const captureBtn = el(
+    'button',
+    {
+      class: 'h-btn icon-btn',
+      type: 'button',
+      title: `Capture thumbnail (${shortcutText(['Mod', 'Alt', 'T'])})`,
+      'aria-label': 'Capture thumbnail',
+    },
+    icon('capture', 18),
+  );
+  async function captureThumbnail(): Promise<void> {
+    if (thumbnailBusy) return;
+    thumbnailBusy = true;
+    captureBtn.disabled = true;
+    try {
+      await captureAndSaveThumbnail(id, previewFrame);
+      showToast('THUMB_SAVED');
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'FAILED';
+      showToast(`THUMB_ERR: ${code}`);
+    } finally {
+      thumbnailBusy = false;
+      captureBtn.disabled = false;
+    }
+  }
+  captureBtn.addEventListener('click', () => void captureThumbnail());
+  const onFrameMessage = (event: MessageEvent): void => {
+    if (event.source !== previewFrame.contentWindow) return;
+    const data = event.data as { type?: unknown } | null;
+    if (data && data.type === '5ketch:capture-shortcut') void captureThumbnail();
+  };
+  window.addEventListener('message', onFrameMessage);
   const studioEl = el(
     'section',
     { class: `studio-view mode-${mode}`, 'aria-label': 'Studio' },
@@ -383,6 +416,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       drawerButtons.lib,
       drawerButtons.files,
       drawerButtons.set,
+      captureBtn,
       licenseBadge,
     ),
   );
@@ -701,7 +735,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       el(
         'button',
         { class: 'tab-add-btn', type: 'button', title: 'New file', 'aria-label': 'New file', onclick: () => void addFile() },
-        '+',
+        '加',
       ),
     );
     tabbar.replaceChildren(fragment);
@@ -1463,6 +1497,7 @@ export async function createStudio(sketchId: string): Promise<View> {
     const items: QuickPickItem[] = [
       { id: 'save', label: 'File: Save all files + metadata', hint: shortcutText(['Mod', 'S']) },
       { id: 'run', label: 'Run: Save & run preview', hint: shortcutText(['Mod', 'Enter']) },
+      { id: 'capture-thumb', label: 'Thumbnail: Capture current preview frame', hint: shortcutText(['Mod', 'Alt', 'T']) },
       { id: 'new-file', label: 'File: New code tab' },
       { id: 'rename-file', label: 'File: Rename active tab', hint: 'F2' },
       { id: 'delete-file', label: 'File: Delete active tab' },
@@ -1499,6 +1534,9 @@ export async function createStudio(sketchId: string): Promise<View> {
         break;
       case 'run':
         await runPreview();
+        break;
+      case 'capture-thumb':
+        await captureThumbnail();
         break;
       case 'new-file':
         await addFile();
@@ -1559,6 +1597,12 @@ export async function createStudio(sketchId: string): Promise<View> {
     const inEditor =
       target instanceof HTMLElement && (Boolean(target.closest('.editor-host')) || target.isContentEditable);
     const altAllowed = !inField || inEditor;
+
+    if (mod && event.altKey && !event.shiftKey && code === 'KeyT') {
+      event.preventDefault();
+      void captureThumbnail();
+      return;
+    }
 
     if (mod && !event.altKey) {
       if (key === 's' && !event.shiftKey) {
@@ -1688,6 +1732,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('dragover', onWindowDragOver);
       window.removeEventListener('drop', onWindowDrop);
+      window.removeEventListener('message', onFrameMessage);
       drawer.destroy();
       view.destroy();
       previewFrame.src = 'about:blank';

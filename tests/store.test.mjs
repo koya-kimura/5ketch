@@ -350,6 +350,7 @@ test('thumbnails: save WebP, expose thumbUrl in dev/public manifests only when p
     expectStoreError(() => saveSketchThumbnail(fx.root, '../evil', bytes), 'BAD_SKETCH_ID');
     expectStoreError(() => saveSketchThumbnail(fx.root, pub.meta.id, Buffer.alloc(0)), 'EMPTY_FILE');
     expectStoreError(() => saveSketchThumbnail(fx.root, pub.meta.id, Buffer.alloc(2_000_001)), 'TOO_LARGE');
+    expectStoreError(() => saveSketchThumbnail(fx.root, pub.meta.id, Buffer.from('not-a-webp')), 'BAD_THUMBNAIL');
     expectStoreError(() => saveSketchThumbnail(fx.root, 'missing-sketch', bytes), 'SKETCH_NOT_FOUND');
   } finally {
     fx.cleanup();

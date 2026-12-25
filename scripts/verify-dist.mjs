@@ -147,6 +147,7 @@ const appForbidden = [
   '/api/sketch-files',
   '/api/libs/from-sketch',
   'quick-pick',
+  '5ketch:capture-thumbnail',
 ];
 for (const file of appSurfaces) {
   if (!fs.existsSync(file)) continue;

@@ -44,6 +44,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: ['Mod', 'S'], label: 'Save all files + metadata' },
       { keys: ['Mod', 'Enter'], label: 'Save & run preview' },
+      { keys: ['Mod', 'Alt', 'T'], label: 'Capture current frame as thumbnail' },
       { keys: ['Mod', 'Shift', 'P'], label: 'Command palette (or F1)' },
       { keys: ['Mod', 'P'], label: 'Quick open a code tab' },
       { keys: ['Esc'], label: 'Close picker / drawer' },
