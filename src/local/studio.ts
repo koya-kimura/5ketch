@@ -13,6 +13,17 @@ import {
 } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import {
+  findNext,
+  findPrevious,
+  gotoLine,
+  highlightSelectionMatches,
+  openSearchPanel,
+  search,
+  searchKeymap,
+  selectNextOccurrence,
+  selectSelectionMatches,
+} from '@codemirror/search';
+import {
   HighlightStyle,
   bracketMatching,
   foldGutter,
@@ -40,7 +51,6 @@ import {
   copyToClipboard,
   createSketchFrame,
   el,
-  licenseInfo,
   previewUrl,
   showToast,
 } from '../app/util';
@@ -109,6 +119,48 @@ const editorTheme = EditorView.theme(
       border: 'none',
       color: 'var(--muted)',
       padding: '0 6px',
+    },
+    '.cm-panel.cm-search': {
+      padding: '6px 8px',
+      backgroundColor: 'var(--bg)',
+      color: 'var(--text)',
+      fontFamily: 'inherit',
+      fontSize: '11px',
+    },
+    '.cm-panel.cm-search input, .cm-panel.cm-search button': {
+      fontFamily: 'inherit',
+    },
+    '.cm-textfield': {
+      padding: '3px 6px',
+      border: 'none',
+      borderRadius: '0',
+      backgroundColor: 'var(--surface)',
+      color: 'var(--text)',
+      fontSize: '11px',
+    },
+    '.cm-button': {
+      padding: '2px 8px',
+      border: '1px solid var(--border)',
+      borderRadius: '0',
+      backgroundImage: 'none',
+      backgroundColor: 'var(--bg)',
+      color: 'var(--text)',
+      fontSize: '10px',
+      cursor: 'pointer',
+    },
+    '.cm-button:hover': {
+      backgroundColor: 'var(--surface)',
+    },
+    '.cm-panel.cm-search label': {
+      color: 'var(--muted)',
+      fontSize: '10px',
+    },
+    '.cm-searchMatch': {
+      backgroundColor: 'color-mix(in srgb, var(--signal) 45%, transparent)',
+      outline: '1px solid var(--border)',
+    },
+    '.cm-searchMatch.cmSearchMatch-selected': {
+      backgroundColor: 'var(--signal)',
     },
   },
   { dark: false },
@@ -251,7 +303,6 @@ export async function createStudio(sketchId: string): Promise<View> {
   });
   titleInput.value = meta.title;
 
-  const licenseBadge = el('span', { class: 'license-badge' });
 
   const panelNames: LocalPanel[] = ['meta', 'lib', 'files', 'set'];
   const panelTitles: Record<LocalPanel, string> = {
@@ -352,7 +403,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       drawerButtons.lib,
       drawerButtons.files,
       drawerButtons.set,
-      licenseBadge,
     ),
   );
 
@@ -383,12 +433,6 @@ export async function createStudio(sketchId: string): Promise<View> {
    * ------------------------------------------------------------------ */
   function devPreviewUrl(): string {
     return previewUrl(`sketches/${id}/__preview.html`, true);
-  }
-
-  function updateLicenseBadge(): void {
-    const license = licenseInfo(meta.license);
-    licenseBadge.textContent = license.short;
-    licenseBadge.title = license.name;
   }
 
   function filesDirty(): boolean {
@@ -428,7 +472,6 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   function refreshMetaUi(): void {
-    updateLicenseBadge();
     if (document.activeElement !== titleInput) titleInput.value = meta.title;
     refreshOpenPanel('meta');
     updateStatus();
@@ -451,6 +494,8 @@ export async function createStudio(sketchId: string): Promise<View> {
     EditorState.allowMultipleSelections.of(true),
     javascript(),
     syntaxHighlighting(jsHighlight),
+    search({ top: true }),
+    highlightSelectionMatches(),
     editorTheme,
     keymap.of([
       {
@@ -483,8 +528,21 @@ export async function createStudio(sketchId: string): Promise<View> {
       { key: 'Shift-Alt-ArrowDown', preventDefault: true, run: copyLineDown },
       { key: 'Mod-Shift-k', preventDefault: true, run: deleteLine },
       { key: 'Mod-/', preventDefault: true, run: toggleComment },
+      { key: 'Shift-Alt-f', preventDefault: true, run: () => { void formatActiveFile(); return true; } },
+      { key: 'Mod-f', preventDefault: true, run: openSearchPanel },
+      { key: 'Mod-g', preventDefault: true, run: gotoLine },
+      { key: 'Mod-d', preventDefault: true, run: selectNextOccurrence },
+      { key: 'Mod-Shift-l', preventDefault: true, run: selectSelectionMatches },
+      { key: 'F3', preventDefault: true, run: findNext, shift: findPrevious },
     ]),
-    keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
+    keymap.of([
+      ...searchKeymap,
+      ...closeBracketsKeymap,
+      ...defaultKeymap,
+      ...historyKeymap,
+      ...foldKeymap,
+      indentWithTab,
+    ]),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         buffers[activeFile] = update.state.doc.toString();
@@ -781,6 +839,49 @@ export async function createStudio(sketchId: string): Promise<View> {
     showToast('RUN');
   }
 
+  let formatting = false;
+  async function formatActiveFile(): Promise<void> {
+    if (formatting) return;
+    formatting = true;
+    const targetFile = activeFile;
+    const source = view.state.doc.toString();
+    const head = view.state.selection.main.head;
+    try {
+      const [prettier, babelModule, estreeModule] = await Promise.all([
+        import('prettier/standalone'),
+        import('prettier/plugins/babel'),
+        import('prettier/plugins/estree'),
+      ]);
+      const result = await prettier.formatWithCursor(source, {
+        parser: 'babel',
+        plugins: [babelModule.default, estreeModule.default],
+        cursorOffset: head,
+        printWidth: 100,
+        tabWidth: 2,
+        singleQuote: true,
+        trailingComma: 'all',
+      });
+      if (!view.dom.isConnected || activeFile !== targetFile) return;
+      if (view.state.doc.toString() !== source) {
+        showToast('FORMAT_STALE');
+        return;
+      }
+      if (result.formatted !== source) {
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: result.formatted },
+          selection: { anchor: Math.min(result.cursorOffset, result.formatted.length) },
+          scrollIntoView: true,
+        });
+      }
+      showToast('FORMATTED');
+    } catch (error) {
+      console.warn('[5ketch] format failed', error);
+      showToast('FORMAT_ERR');
+    } finally {
+      formatting = false;
+    }
+  }
+
   /* ------------------------------------------------------------------ *
    * Mode + header title / license
    * ------------------------------------------------------------------ */
@@ -879,7 +980,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   function buildMetaPanel(): HTMLElement {
-    const panel = el('div', { class: 'drawer-panel' });
+    const panel = el('div', { class: 'drawer-panel meta-panel' });
 
     const titleField = el('input', {
       class: 'meta-input meta-title-input',
@@ -948,22 +1049,56 @@ export async function createStudio(sketchId: string): Promise<View> {
       el('label', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'TAGS (CSV)'), tagsField),
     );
 
-    const licenseSelect = el('select', { class: 'meta-select', 'aria-label': 'License' });
+    const licenseOptions = el('div', { class: 'license-options', role: 'listbox', 'aria-label': 'License' });
+    const licenseButtons = new Map<string, HTMLButtonElement>();
     for (const license of LICENSES) {
-      const option = el('option', { value: license.id, title: license.name }, license.short);
-      if (license.id === meta.license) option.selected = true;
-      licenseSelect.append(option);
-    }
-    licenseSelect.addEventListener('change', () => {
-      meta.license = licenseSelect.value;
-      updateLicenseBadge();
-      updateStatus();
-      void saveMetaNow().then((ok) => {
-        if (ok) showToast(`LICENSE: ${licenseInfo(meta.license).short}`);
+      const btn = el(
+        'button',
+        {
+          class: `license-option${license.id === meta.license ? ' is-selected' : ''}`,
+          type: 'button',
+          role: 'option',
+          'aria-selected': String(license.id === meta.license),
+          title: license.name,
+        },
+        license.short,
+      );
+      btn.addEventListener('click', () => {
+        if (meta.license === license.id) return;
+        meta.license = license.id;
+        for (const [optId, optionBtn] of licenseButtons) {
+          optionBtn.classList.toggle('is-selected', optId === license.id);
+          optionBtn.setAttribute('aria-selected', String(optId === license.id));
+        }
+        updateStatus();
+        void saveMetaNow().then((ok) => {
+          if (ok) showToast(`LICENSE: ${license.short}`);
+        });
       });
-    });
+      licenseButtons.set(license.id, btn);
+      licenseOptions.append(btn);
+    }
     panel.append(
-      el('label', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'LICENSE'), licenseSelect),
+      el('div', { class: 'meta-field' }, el('span', { class: 'meta-label' }, 'LICENSE'), licenseOptions),
+    );
+
+    panel.append(
+      el(
+        'div',
+        { class: 'meta-row' },
+        el('span', { class: 'meta-label' }, 'THUMBNAIL'),
+        el(
+          'button',
+          {
+            class: 'meta-icon-btn',
+            type: 'button',
+            title: `Capture thumbnail (${shortcutText(['Mod', 'Alt', 'T'])})`,
+            'aria-label': 'Capture thumbnail',
+            onclick: () => void captureThumbnail(),
+          },
+          icon('camera', 18),
+        ),
+      ),
     );
 
     panel.append(
@@ -987,30 +1122,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       ),
     );
 
-    const idRow = el(
-      'div',
-      { class: 'meta-id', title: 'Click to copy id' },
-      icon('copy', 13),
-      el('span', {}, `ID  ${meta.id}`),
-    );
-    idRow.addEventListener('click', () => {
-      void copyToClipboard(meta.id).then((ok) => showToast(ok ? `COPIED: ${meta.id}` : 'COPY_ERR'));
-    });
-    panel.append(idRow);
-
-    panel.append(
-      el(
-        'button',
-        {
-          class: 'drawer-action-btn full',
-          type: 'button',
-          title: `Capture thumbnail (${shortcutText(['Mod', 'Alt', 'T'])})`,
-          onclick: () => void captureThumbnail(),
-        },
-        el('span', {}, 'CAPTURE THUMBNAIL'),
-      ),
-    );
-
     panel.append(
       el(
         'button',
@@ -1019,7 +1130,6 @@ export async function createStudio(sketchId: string): Promise<View> {
           type: 'button',
           onclick: () => void handleDeleteSketch(),
         },
-        icon('trash', 15),
         el('span', {}, 'DELETE SKETCH'),
       ),
     );
@@ -1131,62 +1241,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       panel.append(row);
     }
 
-    panel.append(el('div', { class: 'drawer-section-label' }, 'ADD'));
-    const urlInput = el('input', {
-      class: 'drawer-input',
-      type: 'text',
-      spellcheck: 'false',
-      placeholder: 'https://…/lib.js',
-      'aria-label': 'Library URL',
-    });
-    const form = el(
-      'form',
-      { class: 'drawer-form' },
-      urlInput,
-      el(
-        'button',
-        { class: 'drawer-action-btn', type: 'submit', title: 'Add remote library', 'aria-label': 'Add remote library' },
-        icon('plus', 16),
-      ),
-    );
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const value = urlInput.value.trim();
-      if (!value) return;
-      void (async () => {
-        try {
-          const res = await api.addRemoteLibrary(value);
-          registry = res.registry.libraries;
-          refreshLibsUi();
-          showToast(`LIB_ADD: ${res.entry.name}`);
-        } catch (error) {
-          showToast(errorText(error, 'LIB_ERR'));
-        }
-      })();
-    });
-
-    const fileInput = el('input', {
-      type: 'file',
-      accept: '.js,text/javascript',
-      class: 'hidden',
-      'aria-label': 'Upload library JS',
-    });
-    fileInput.addEventListener('change', () => {
-      const file = fileInput.files?.[0];
-      fileInput.value = '';
-      if (file) void uploadLibraryFile(file);
-    });
-
-    panel.append(form);
-    panel.append(
-      el(
-        'label',
-        { class: 'drawer-action-btn full', title: 'Register a local .js file as a library' },
-        icon('upload', 15),
-        el('span', {}, '+ .JS'),
-        fileInput,
-      ),
-    );
     return panel;
   }
 
@@ -1231,19 +1285,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     refreshLibsUi();
     showToast(`LIB: ${entry.name} ${currentlyEnabled ? 'ON' : 'OFF'}`);
     reloadPreview();
-  }
-
-  async function uploadLibraryFile(file: File): Promise<void> {
-    try {
-      const res = await api.uploadLibrary(file);
-      registry = res.registry.libraries;
-      const wasEnabled = res.updated && !res.entry.builtin && meta.libraries.includes(res.entry.id);
-      refreshLibsUi();
-      showToast(`${res.updated ? 'LIB_UPDATED' : 'LIB_ADD'}: ${res.entry.name}`);
-      if (wasEnabled) reloadPreview();
-    } catch (error) {
-      showToast(errorText(error, 'LIB_ERR'));
-    }
   }
 
   async function handleRemoveLibrary(entry: LibraryEntry): Promise<boolean> {
@@ -1418,6 +1459,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       { id: 'rename-file', label: 'File: Rename active tab', hint: 'F2' },
       { id: 'delete-file', label: 'File: Delete active tab' },
       { id: 'lib-from-active', label: 'Library: Add active tab from sketch', detail: `${id}/${activeFile}` },
+      { id: 'format-document', label: 'Edit: Format document', hint: shortcutText(['Shift', 'Alt', 'F']) },
       { id: 'panel-meta', label: 'Panel: Open META', hint: shortcutText(['Mod', 'Shift', 'M']) },
       { id: 'panel-lib', label: 'Panel: Open LIBRARY', hint: shortcutText(['Mod', 'Shift', 'L']) },
       { id: 'panel-files', label: 'Panel: Open FILES', hint: shortcutText(['Mod', 'Shift', 'E']) },
@@ -1465,6 +1507,9 @@ export async function createStudio(sketchId: string): Promise<View> {
         break;
       case 'lib-from-active':
         await registerLibraryFromSketch(id, activeFile);
+        break;
+      case 'format-document':
+        await formatActiveFile();
         break;
       case 'panel-meta':
         openPanel('meta');
@@ -1581,6 +1626,12 @@ export async function createStudio(sketchId: string): Promise<View> {
       return;
     }
 
+    if (event.shiftKey && event.altKey && !mod && code === 'KeyF') {
+      event.preventDefault();
+      void formatActiveFile();
+      return;
+    }
+
     if (event.altKey && !mod && !event.shiftKey && altAllowed) {
       if (code === 'BracketLeft') {
         event.preventDefault();
@@ -1628,9 +1679,6 @@ export async function createStudio(sketchId: string): Promise<View> {
   view = new EditorView({ state: getState(activeFile), parent: editorHost });
   renderTabs();
   updateCursor();
-  updateLicenseBadge();
-  updateHud();
-  updateStatus();
 
   return {
     el: rootEl,

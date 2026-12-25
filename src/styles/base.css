@@ -225,25 +225,6 @@ a:focus-visible,
   text-overflow: ellipsis;
 }
 
-.license-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 100%;
-  padding: 0 10px;
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-  text-decoration: none;
-}
-
-.license-badge:hover {
-  background: var(--surface);
-  color: var(--text);
-}
-
 /* =========================================
    Workspace shell
    ========================================= */
@@ -594,35 +575,6 @@ a:focus-visible,
   background: #000;
 }
 
-.preview-hud {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  z-index: 5;
-  max-width: 100%;
-  display: flex;
-  align-items: stretch;
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.05em;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.hud-item {
-  padding: 4px 8px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 260px;
-}
-
-.hud-item.on {
-  color: var(--text);
-  font-weight: 700;
-}
-
 /* Read-only code panel (public + local viewer) */
 .code-panel {
   position: fixed;
@@ -751,6 +703,10 @@ a:focus-visible,
   line-height: 1.6;
   white-space: pre;
   tab-size: 2;
+}
+
+.ro-pre code {
+  font: inherit;
 }
 
 .code-body {

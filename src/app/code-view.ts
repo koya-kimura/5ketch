@@ -31,7 +31,8 @@ export function highlightJs(code: string): string {
 
 /** Builds a static, non-editable code view with line numbers. */
 export function buildReadOnlyCode(code: string): HTMLElement {
-  const display = code.endsWith('\n') ? code.slice(0, -1) : code;
+  const normalized = code.replace(/\r\n?/g, '\n');
+  const display = normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized;
   const lineCount = display.split('\n').length;
   const gutter = Array.from({ length: lineCount }, (_, i) => i + 1).join('\n');
   return el(

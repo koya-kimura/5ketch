@@ -1,7 +1,7 @@
 import { buildReadOnlyCode } from './code-view';
 import { fetchSketchCode } from './data';
 import { icon } from './icons';
-import { createSketchFrame, el, licenseInfo, previewUrl, showToast } from './util';
+import { createSketchFrame, el, previewUrl, showToast } from './util';
 import type { SketchSummary, View } from './types';
 
 export interface ViewerOptions {
@@ -34,7 +34,6 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
   }
 
   const current = sketch;
-  const license = licenseInfo(current.license);
 
   const left = el(
     'div',
@@ -179,25 +178,6 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
   );
   right.append(fullBtn);
 
-  if (license.url) {
-    right.append(
-      el(
-        'a',
-        {
-          class: 'license-badge',
-          href: license.url,
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          title: `${license.name} (opens license)`,
-        },
-        license.short,
-        license.url ? icon('external', 11) : null,
-      ),
-    );
-  } else {
-    right.append(el('span', { class: 'license-badge', title: license.name }, license.short));
-  }
-
   const header = el('header', { class: 'header' }, left, right);
 
   const frame = createSketchFrame(current.title);
@@ -215,16 +195,7 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
     }
   }
 
-  const hud = el('div', { class: 'preview-hud' });
-  hud.append(el('span', { class: 'hud-item', title: 'Created' }, current.createdAt));
-  if (current.tags.length > 0) {
-    hud.append(
-      el('span', { class: 'hud-item', title: current.tags.join(', ') }, current.tags.map((tag) => `#${tag}`).join(' ')),
-    );
-  }
-  hud.append(el('span', { class: 'hud-item', title: license.name }, license.name));
-
-  const viewEl = el('section', { class: 'viewer-view' }, frame, hud);
+  const viewEl = el('section', { class: 'viewer-view' }, frame);
 
   fullBtn.addEventListener('click', () => {
     if (document.fullscreenElement) {

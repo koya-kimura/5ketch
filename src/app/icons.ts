@@ -48,6 +48,10 @@ const ICONS = {
     ['circle', { cx: 11, cy: 11, r: 7 }],
     ['path', { d: 'm20 20-4-4' }],
   ],
+  camera: [
+    ['path', { d: 'M4 8h3l2-2h6l2 2h3v11H4z' }],
+    ['circle', { cx: 12, cy: 13, r: 3.4 }],
+  ],
 } satisfies Record<string, IconNode[]>;
 
 export type IconName = keyof typeof ICONS;
