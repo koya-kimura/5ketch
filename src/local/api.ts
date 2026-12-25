@@ -156,6 +156,16 @@ export const api = {
     await request<{ ok: boolean }>('DELETE', `/api/sketches/${enc(id)}`);
   },
 
+  uploadLibrary(file: File): Promise<{ registry: Registry; entry: LibraryEntry; updated: boolean }> {
+    return request<{ registry: Registry; entry: LibraryEntry; updated: boolean }>('POST', '/api/libs', {
+      body: file,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'x-filename': enc(file.name),
+      },
+    });
+  },
+
   addLibraryFromSketch(
     sketchId: string,
     file: string,

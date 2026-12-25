@@ -128,7 +128,6 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
         class: 'param-row',
         'data-param': def.key,
         role: 'button',
-        title: `${def.label}: click, then ← / → to adjust`,
       },
       el('span', { class: 'param-label' }, def.label),
       valueEl,
@@ -202,7 +201,6 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
       const newCard = el('button', {
         class: 'grid-card grid-new',
         type: 'button',
-        title: 'New sketch',
         'aria-label': 'New sketch',
       });
       newCard.append(

@@ -17,7 +17,7 @@ export class Drawer {
     this.body = el('div', { class: 'drawer-body' });
     const closeBtn = el(
       'button',
-      { class: 'drawer-close', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close panel' },
+      { class: 'drawer-close', type: 'button', 'aria-label': 'Close panel' },
       icon('close', 20),
     );
     closeBtn.addEventListener('click', () => this.close());

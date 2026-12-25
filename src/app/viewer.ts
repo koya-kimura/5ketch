@@ -14,7 +14,7 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
   if (!sketch) {
     const back = el(
       'a',
-      { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' },
+      { class: 'h-btn icon-btn', href: '#/', 'aria-label': 'Back to gallery' },
       icon('back', 18),
     );
     const header = el(
@@ -26,7 +26,7 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
       'div',
       { class: 'message-view' },
       el('div', {}, 'NO SUCH SKETCH'),
-      el('a', { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' }, icon('back', 18)),
+      el('a', { class: 'h-btn icon-btn', href: '#/', 'aria-label': 'Back to gallery' }, icon('back', 18)),
     );
     return {
       el: el('div', {}, header, el('main', { class: 'workspace' }, body)),
@@ -40,10 +40,10 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
     { class: 'header-group left' },
     el(
       'a',
-      { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' },
+      { class: 'h-btn icon-btn', href: '#/', 'aria-label': 'Back to gallery' },
       icon('back', 18),
     ),
-    el('span', { class: 'header-title', title: current.title }, current.title),
+    el('span', { class: 'header-title' }, current.title),
   );
 
   const right = el('div', { class: 'header-group right' });
@@ -67,7 +67,6 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
           type: 'button',
           role: 'tab',
           'aria-selected': String(file === activeCodeFile),
-          title: file,
         },
         file,
       );
@@ -101,15 +100,10 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
   function openCodePanel(): void {
     codeTabs = el('div', { class: 'code-panel-tabs', role: 'tablist', 'aria-label': 'Files' });
     codeBody = el('div', { class: 'code-body' });
-    const closeBtn = el(
-      'button',
-      { class: 'code-panel-close', type: 'button', title: 'Close code', 'aria-label': 'Close code', onclick: () => toggleCode(false) },
-      icon('close', 18),
-    );
     codePanel = el(
       'aside',
       { class: 'code-panel', 'aria-label': 'Source code (read-only)' },
-      el('div', { class: 'code-panel-header' }, codeTabs, closeBtn),
+      el('div', { class: 'code-panel-header' }, codeTabs),
       codeBody,
     );
     viewEl.append(codePanel);
@@ -140,7 +134,6 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
       {
         class: 'h-btn icon-btn accent-outline',
         type: 'button',
-        title: 'View source (read-only)',
         'aria-label': 'View source (read-only)',
         'aria-pressed': 'false',
       },
@@ -157,7 +150,6 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
         {
           class: 'h-btn icon-btn accent-outline',
           href: `#/edit/${encodeURIComponent(current.id)}`,
-          title: 'Open in editor',
           'aria-label': 'Open in editor',
         },
         icon('edit', 18),

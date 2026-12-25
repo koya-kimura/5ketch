@@ -1,3 +1,4 @@
+import { icon } from '../app/icons';
 import { el } from '../app/util';
 import { parseConsoleMessage, type ConsoleLevel } from './console-bridge';
 
@@ -18,15 +19,13 @@ export function createConsolePanel(): ConsolePanel {
     'aria-live': 'polite',
     'aria-label': 'Console output',
   });
-  list.append(el('div', { class: 'console-empty' }, 'NO OUTPUT'));
 
   function clear(): void {
-    list.replaceChildren(el('div', { class: 'console-empty' }, 'NO OUTPUT'));
+    list.replaceChildren();
   }
 
   function append(level: ConsoleLevel, rawText: string): void {
     const text = rawText.length > MAX_TEXT_LENGTH ? `${rawText.slice(0, MAX_TEXT_LENGTH)}...` : rawText;
-    list.querySelector('.console-empty')?.remove();
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     list.append(
       el('div', { class: `console-row console-row-${level}` }, el('span', { class: 'console-text' }, text)),
@@ -47,11 +46,10 @@ export function createConsolePanel(): ConsolePanel {
         {
           class: 'console-clear',
           type: 'button',
-          title: 'Clear console',
           'aria-label': 'Clear console',
           onclick: () => clear(),
         },
-        'CLEAR',
+        icon('close', 15),
       ),
     ),
     list,

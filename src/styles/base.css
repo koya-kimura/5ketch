@@ -604,20 +604,6 @@ a:focus-visible,
   font-weight: 700;
 }
 
-.code-panel-close {
-  width: 32px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-}
-
-.code-panel-close:hover {
-  background: var(--surface);
-  color: var(--text);
-}
-
 .ro-code {
   flex: 1;
   min-height: 0;

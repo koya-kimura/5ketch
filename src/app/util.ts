@@ -52,7 +52,7 @@ export function createSketchFrame(title: string): HTMLIFrameElement {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', IFRAME_SANDBOX);
   frame.setAttribute('allow', 'fullscreen; autoplay');
-  frame.setAttribute('title', title);
+  frame.setAttribute('aria-label', title);
   frame.className = 'preview-frame';
   return frame;
 }

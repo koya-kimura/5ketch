@@ -25,6 +25,7 @@ import {
 } from '@codemirror/search';
 import {
   bracketMatching,
+  codeFolding,
   foldGutter,
   foldKeymap,
   indentOnInput,
@@ -197,7 +198,14 @@ export async function createStudio(sketchId: string): Promise<View> {
     el('span', { class: 'asset-drop-veil-label' }, 'DROP TO UPLOAD'),
     assetDropVeilPath,
   );
-  drawer.el.append(assetFileInput, assetDropVeil);
+  const libDropVeil = el(
+    'div',
+    { class: 'asset-drop-veil hidden', 'aria-hidden': 'true' },
+    icon('upload', 20),
+    el('span', { class: 'asset-drop-veil-label' }, 'DROP TO ADD LIBRARY'),
+    el('span', { class: 'asset-drop-veil-path' }, '.js'),
+  );
+  drawer.el.append(assetFileInput, assetDropVeil, libDropVeil);
 
   const titleInput = el('input', {
     class: 'title-input',
@@ -205,7 +213,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     spellcheck: 'false',
     maxlength: '80',
     'aria-label': 'Sketch title',
-    title: 'Title — saved on blur or Cmd/Ctrl+S',
   });
   titleInput.value = meta.title;
   const titleDirtyMark = el('span', { class: 'title-dirty', 'aria-hidden': 'true' }, '*');
@@ -225,12 +232,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     files: 'files',
     set: 'settings',
   };
-  const panelShortcuts: Record<LocalPanel, string[]> = {
-    meta: ['Mod', 'Shift', 'M'],
-    lib: ['Mod', 'Shift', 'L'],
-    files: ['Mod', 'Shift', 'E'],
-    set: ['Mod', ','],
-  };
   let lastPanel: LocalPanel = 'set';
   const drawerButtons = {} as Record<LocalPanel, HTMLButtonElement>;
   for (const name of panelNames) {
@@ -240,7 +241,6 @@ export async function createStudio(sketchId: string): Promise<View> {
         class: `h-btn icon-btn${name === 'lib' ? ' accent-outline' : ''}`,
         type: 'button',
         'data-drawer': name,
-        title: `${panelTitles[name]} (${shortcutText(panelShortcuts[name])})`,
         'aria-label': panelTitles[name],
       },
       icon(panelIcons[name], 18),
@@ -257,6 +257,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       hideFileDropUi();
       closeAssetMenu();
     }
+    if (drawer.current !== 'lib') hideLibDropUi();
   };
 
   const tabbar = el('div', { class: 'tabbar', role: 'tablist', 'aria-label': 'Files' });
@@ -271,7 +272,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     'aria-valuemax': '60',
     'aria-valuenow': '20',
     tabindex: '0',
-    title: 'Drag to resize console (double-click to reset)',
   });
   const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost, consoleResizer, consolePanel.el);
 
@@ -314,7 +314,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     'aria-valuemax': '80',
     'aria-valuenow': '50',
     tabindex: '0',
-    title: 'Drag to resize editor and preview (double-click to reset)',
   });
   const studioEl = el(
     'section',
@@ -334,7 +333,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       { class: 'header-group left' },
       el(
         'a',
-        { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' },
+        { class: 'h-btn icon-btn', href: '#/', 'aria-label': 'Back to gallery' },
         icon('back', 18),
       ),
       titleBox,
@@ -451,7 +450,24 @@ export async function createStudio(sketchId: string): Promise<View> {
     highlightActiveLineGutter(),
     highlightActiveLine(),
     history(),
-    foldGutter(),
+    codeFolding({
+      placeholderDOM: (_view, onclick) => {
+        const span = document.createElement('span');
+        span.textContent = '…';
+        span.className = 'cm-foldPlaceholder';
+        span.setAttribute('aria-label', 'Folded code');
+        span.onclick = onclick;
+        return span;
+      },
+    }),
+    foldGutter({
+      markerDOM: (open) => {
+        const span = document.createElement('span');
+        span.textContent = open ? '⌄' : '›';
+        span.setAttribute('aria-label', open ? 'Fold line' : 'Unfold line');
+        return span;
+      },
+    }),
     drawSelection(),
     dropCursor(),
     indentOnInput(),
@@ -592,7 +608,6 @@ export async function createStudio(sketchId: string): Promise<View> {
         'data-name': name,
         role: 'tab',
         'aria-selected': String(isActive),
-        title: 'Double-click (or F2) to rename',
       });
 
       if (renamingName === name) {
@@ -640,7 +655,6 @@ export async function createStudio(sketchId: string): Promise<View> {
             {
               class: 'file-tab-close',
               type: 'button',
-              title: `Delete ${name}`,
               'aria-label': `Delete ${name}`,
               onclick: (event: Event) => {
                 event.stopPropagation();
@@ -661,13 +675,19 @@ export async function createStudio(sketchId: string): Promise<View> {
         event.preventDefault();
         startRename(name);
       });
+      tab.addEventListener('contextmenu', (event) => {
+        if ((event.target as HTMLElement).closest('.file-tab-close, .tab-rename')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openTabContextMenu(name, event.clientX, event.clientY, tab);
+      });
       fragment.append(tab);
     }
 
     fragment.append(
       el(
         'button',
-        { class: 'tab-add-btn', type: 'button', title: 'New file', 'aria-label': 'New file', onclick: () => void addFile() },
+        { class: 'tab-add-btn', type: 'button', 'aria-label': 'New file', onclick: () => void addFile() },
         icon('plus', 14),
       ),
     );
@@ -679,6 +699,28 @@ export async function createStudio(sketchId: string): Promise<View> {
       const dot = renamingInput.value.lastIndexOf('.js');
       renamingInput.setSelectionRange(0, dot > 0 ? dot : renamingInput.value.length);
     }
+  }
+
+  function openTabContextMenu(fileName: string, x: number, y: number, tab: HTMLElement): void {
+    const libFileName = sanitizeLibFileName(fileName);
+    const existing = registry.find((entry) => entry.src === `libs/${libFileName}`);
+    const items: AssetMenuItemDef[] = [];
+    if (!existing?.builtin) {
+      items.push({
+        label: existing ? 'UPDATE LIBRARY' : 'ADD TO LIBRARY',
+        icon: 'library',
+        action: () => void registerLibraryFromSketch(id, fileName),
+      });
+    }
+    if (existing && !existing.builtin) {
+      items.push({
+        label: 'REMOVE LIBRARY',
+        icon: 'trash',
+        action: () => void handleRemoveLibrary(existing),
+      });
+    }
+    if (items.length === 0) return;
+    openAssetMenu(x, y, items, tab, 'Tab actions');
   }
 
   async function addFile(): Promise<void> {
@@ -921,7 +963,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       role: 'switch',
       'aria-checked': String(initial),
       'aria-label': label,
-      title: label,
     });
     toggle.addEventListener('click', () => {
       const next = !get();
@@ -1001,7 +1042,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       spellcheck: 'false',
       'aria-label': 'Tags (comma separated)',
       placeholder: 'grid, generative',
-      title: 'Comma-separated tags',
     });
     tagsField.value = meta.tags.join(', ');
     tagsField.addEventListener('input', () => {
@@ -1035,7 +1075,6 @@ export async function createStudio(sketchId: string): Promise<View> {
           type: 'button',
           role: 'option',
           'aria-selected': String(license.id === meta.license),
-          title: license.name,
         },
         license.short,
       );
@@ -1070,7 +1109,6 @@ export async function createStudio(sketchId: string): Promise<View> {
           {
             class: 'meta-icon-btn',
             type: 'button',
-            title: `Capture thumbnail (${shortcutText(['Mod', 'Alt', 'T'])})`,
             'aria-label': 'Capture thumbnail',
             onclick: () => void captureThumbnail(),
           },
@@ -1130,16 +1168,35 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   function buildLibsPanel(): HTMLElement {
-    const panel = el('div', { class: 'drawer-panel' });
+    const panel = el('div', { class: 'drawer-panel libs-panel' });
 
-    panel.append(el('div', { class: 'drawer-section-label' }, 'LIBRARIES'));
+    panel.addEventListener('dragover', (event) => {
+      if (!dragHasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      libDropVeil.classList.remove('hidden');
+    });
+    panel.addEventListener('dragleave', (event) => {
+      if (!dragHasFiles(event)) return;
+      const next = event.relatedTarget;
+      if (next instanceof Node && panel.contains(next)) return;
+      hideLibDropUi();
+    });
+    panel.addEventListener('drop', (event) => {
+      if (!dragHasFiles(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const files = event.dataTransfer ? Array.from(event.dataTransfer.files) : [];
+      hideLibDropUi();
+      if (files.length) void uploadDroppedLibraries(files);
+    });
+
     for (const entry of registry) {
       const enabled = entry.builtin || meta.libraries.includes(entry.id);
       const check = el('input', {
         class: 'lib-check',
         type: 'checkbox',
         'aria-label': `Enable ${entry.name}`,
-        title: entry.builtin ? 'Always loaded first' : `Enable ${entry.name} in this sketch`,
       });
       check.checked = enabled;
       if (entry.builtin) {
@@ -1155,13 +1212,12 @@ export async function createStudio(sketchId: string): Promise<View> {
           'span',
           {
             class: `lib-row-name ${enabled ? 'on' : 'off'}`,
-            title: entry.url ? `${entry.name} — ${entry.url}` : entry.name,
           },
           entry.name,
         ),
       );
       if (entry.builtin) {
-        row.append(el('span', { class: 'lib-tag', title: 'Always loaded first' }, 'CORE'));
+        row.append(el('span', { class: 'lib-tag' }, 'CORE'));
       } else {
         row.append(
           el(
@@ -1169,53 +1225,12 @@ export async function createStudio(sketchId: string): Promise<View> {
             {
               class: 'lib-row-btn',
               type: 'button',
-              title: `Remove ${entry.name}`,
               'aria-label': `Remove ${entry.name}`,
               onclick: () => void handleRemoveLibrary(entry),
             },
             icon('close', 15),
           ),
         );
-      }
-      panel.append(row);
-    }
-
-    panel.append(el('div', { class: 'drawer-section-label' }, 'FROM THIS SKETCH'));
-    for (const file of meta.files) {
-      const libFileName = sanitizeLibFileName(file);
-      const existing = registry.find((entry) => entry.src === `libs/${libFileName}`);
-      const check = el('input', {
-        class: 'lib-check',
-        type: 'checkbox',
-        'aria-label': `Register ${file} as a library`,
-      });
-      check.checked = Boolean(existing);
-      if (existing?.builtin) {
-        check.disabled = true;
-        check.title = 'Built-in library names cannot be overwritten';
-      } else {
-        check.title = existing
-          ? `Registered as ${existing.name} — uncheck to remove`
-          : `Register ${file} as a library`;
-      }
-      const row = el(
-        'label',
-        { class: 'lib-row lib-file-row', title: check.title },
-        check,
-        el('span', { class: `lib-row-name ${existing ? 'on' : 'off'}` }, file),
-      );
-      if (!existing?.builtin) {
-        check.addEventListener('change', () => {
-          void (async () => {
-            if (check.checked) {
-              const ok = await registerLibraryFromSketch(id, file);
-              if (!ok) check.checked = false;
-            } else if (existing) {
-              const ok = await handleRemoveLibrary(existing);
-              if (!ok) check.checked = true;
-            }
-          })();
-        });
       }
       panel.append(row);
     }
@@ -1239,6 +1254,29 @@ export async function createStudio(sketchId: string): Promise<View> {
     } catch (error) {
       showToast(errorText(error, 'LIB_ERR'));
       return false;
+    }
+  }
+
+  async function uploadDroppedLibraries(files: File[]): Promise<void> {
+    let uploaded = 0;
+    for (const file of files) {
+      if (!/\.js$/i.test(file.name)) continue;
+      uploaded += 1;
+      await uploadLibraryFile(file);
+    }
+    if (uploaded === 0) showToast('LIB_ERR');
+  }
+
+  async function uploadLibraryFile(file: File): Promise<void> {
+    try {
+      const res = await api.uploadLibrary(file);
+      registry = res.registry.libraries;
+      const wasEnabled = res.updated && !res.entry.builtin && meta.libraries.includes(res.entry.id);
+      refreshLibsUi();
+      showToast(`${res.updated ? 'LIB_UPDATED' : 'LIB_ADD'}: ${res.entry.name}`);
+      if (wasEnabled) reloadPreview();
+    } catch (error) {
+      showToast(errorText(error, 'LIB_ERR'));
     }
   }
 
@@ -1330,7 +1368,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       type: 'text',
       spellcheck: 'false',
       'aria-label': kind === 'folder' ? `Rename or move folder ${currentPath}` : `Rename or move ${currentPath}`,
-      title: 'Enter to save · Esc to cancel (edit the path to move)',
     });
     input.value = currentPath;
     let done = false;
@@ -1387,11 +1424,12 @@ export async function createStudio(sketchId: string): Promise<View> {
     y: number,
     items: AssetMenuItemDef[],
     highlight: HTMLElement | null = null,
+    ariaLabel = 'Asset actions',
   ): void {
     closeAssetMenu();
     assetMenuHighlightEl = highlight;
     highlight?.classList.add('is-context-target');
-    const menu = el('div', { class: 'asset-menu', role: 'menu', 'aria-label': 'Asset actions' });
+    const menu = el('div', { class: 'asset-menu', role: 'menu', 'aria-label': ariaLabel });
     for (const def of items) {
       menu.append(
         el(
@@ -1464,6 +1502,10 @@ export async function createStudio(sketchId: string): Promise<View> {
     for (const node of drawer.body.querySelectorAll('.is-drop-target')) {
       node.classList.remove('is-drop-target');
     }
+  }
+
+  function hideLibDropUi(): void {
+    libDropVeil.classList.add('hidden');
   }
 
   function clearAssetDragState(): void {
@@ -1640,7 +1682,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       {
         class: `asset-crumb${assetFolder === '' ? ' is-current' : ''}`,
         type: 'button',
-        title: 'assets/',
         onclick: () => setAssetFolder(''),
       },
       'ASSETS',
@@ -1658,7 +1699,6 @@ export async function createStudio(sketchId: string): Promise<View> {
           {
             class: `asset-crumb${targetPath === assetFolder ? ' is-current' : ''}`,
             type: 'button',
-            title: `assets/${targetPath}/`,
             onclick: () => setAssetFolder(targetPath),
           },
           part,
@@ -1684,7 +1724,6 @@ export async function createStudio(sketchId: string): Promise<View> {
           class: 'asset-folder-open',
           type: 'button',
           draggable: 'true',
-          title: `Open assets/${folderPath}/ — drag to move, right-click for actions`,
           'aria-label': `Open folder ${folderPath}`,
           onclick: () => setAssetFolder(folderPath),
         },
@@ -1722,7 +1761,6 @@ export async function createStudio(sketchId: string): Promise<View> {
         {
           class: 'asset-name',
           draggable: 'true',
-          title: `${assetRef} — drag to a folder, double-click to rename`,
         },
         asset.name,
       );

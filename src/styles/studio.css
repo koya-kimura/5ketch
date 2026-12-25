@@ -319,7 +319,9 @@ body.is-resizing-console iframe {
 }
 
 .file-tab.active,
-.file-tab.active:hover {
+.file-tab.active:hover,
+.file-tab.is-context-target,
+.file-tab.is-context-target:hover {
   background: var(--signal);
   color: var(--signal-text);
   font-weight: 700;
@@ -446,19 +448,21 @@ body.is-resizing-console iframe {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: auto;
+  width: 28px;
   height: 100%;
   flex-shrink: 0;
-  padding: 0 10px;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  color: inherit;
+  opacity: 0.7;
+}
+
+.console-clear .ico {
+  width: 15px;
+  height: 15px;
 }
 
 .console-clear:hover {
-  background: var(--signal);
-  color: var(--signal-text);
+  background: rgba(0, 0, 0, 0.18);
+  opacity: 1;
 }
 
 .console-list {
@@ -468,13 +472,6 @@ body.is-resizing-console iframe {
   padding: 4px 0 6px;
   font-size: 11px;
   line-height: 1.5;
-}
-
-.console-empty {
-  padding: 3px 12px;
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.08em;
 }
 
 .console-row {
@@ -651,14 +648,6 @@ body.is-resizing-console iframe {
 .lib-check:focus-visible {
   outline: 2px solid var(--signal);
   outline-offset: 1px;
-}
-
-.lib-file-row {
-  cursor: pointer;
-}
-
-.lib-file-row:hover {
-  background: var(--surface);
 }
 
 .lib-tag {
@@ -915,7 +904,7 @@ body.is-resizing-console iframe {
 .danger-btn {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   width: 100%;
   height: 36px;
   flex-shrink: 0;
@@ -935,6 +924,10 @@ body.is-resizing-console iframe {
 /* ---------- Assets ---------- */
 .assets-panel {
   position: relative;
+  flex: 1 0 auto;
+}
+
+.libs-panel {
   flex: 1 0 auto;
 }
 

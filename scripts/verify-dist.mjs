@@ -162,6 +162,7 @@ const appForbidden = [
   'EditorView',
   'createSketch',
   'uploadAsset',
+  'uploadLibrary',
   'addLibraryFromSketch',
   '/api/libs/from-sketch',
   'quick-pick',
