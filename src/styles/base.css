@@ -258,7 +258,7 @@ a {
 }
 
 /* =========================================
-   Gallery — falling circle physics scene + background 5ketch + params
+   Gallery — Boids circle scene + background 5ketch + params
    ========================================= */
 .gallery-root {
   position: fixed;
@@ -296,29 +296,12 @@ a {
   color: #0f0;
 }
 
-.physics-lines {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.physics-line {
-  stroke: var(--text);
-  stroke-width: 4;
-  stroke-linecap: square;
-  vector-effect: non-scaling-stroke;
-}
-
 .physics-params {
   position: absolute;
   top: 16px;
   right: 16px;
   z-index: 0;
-  min-width: 240px;
+  min-width: 300px;
   color: var(--text);
   font-family: 'Jost Variable', 'Jost', 'Hiragino Sans', 'Yu Gothic', sans-serif;
   font-size: 18px;
@@ -390,7 +373,7 @@ a {
   clip-path: circle(40% at 50% 50%);
 }
 
-.grid-card.is-falling {
+.grid-card.is-active {
   opacity: 1;
   will-change: transform;
   backface-visibility: hidden;

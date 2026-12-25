@@ -61,12 +61,12 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 | `shared/` | ブラウザ/Node 共用の純粋ロジック（`licenses` / `validate` / `runtime`）。Node API・DOM 依存を持ち込まない | バンドルされる |
 | `server/store.mjs` | fs 操作、検証、パス封じ込め、マニフェスト、実行 HTML 生成 | 含まれない |
 | `server/local-plugin.mjs` | dev 専用 HTTP ミドルウェア（`/api`、`/data/sketches.json`、`/sketches`、`/libs`） | 含まれない |
-| `src/app/` | 公開共通 UI（`gallery.ts` / `gallery-physics.ts` の円形落下物理・5段階 pow サイズ・パラメータパネル・`icons.ts`、ビューア、テーマ、RO コード表示、ルーター） | 含まれる |
+| `src/app/` | 公開共通 UI（`gallery.ts` / `gallery-boids.ts` の Boids 円形シーン・5段階 pow サイズ・パラメータパネル・`icons.ts`、ビューア、テーマ、RO コード表示、ルーター） | 含まれる |
 | `src/local/` | エディタ（`studio.ts`）、API クライアント（`api.ts`）、ローカルルーター（`boot.ts`）、クイックピック（`quick-pick.ts`）、ショートカット定義（`shortcuts.ts`） | **含まれない** |
 | `src/styles/base.css` | テーマ変数・公開共通レイアウト | 含まれる |
 | `src/styles/studio.css` | エディタ・ドロワー内ローカル UI | 含まれない |
 | `scripts/` | `build-static` / `verify-dist` / `new-sketch` / `vendor-p5` / `capture-thumbnails` | — |
-| `tests/` | `node:test`（`gallery-physics.test.mjs` を含む）。fixture は `tests/helpers.mjs` で一時ディレクトリに作成 | — |
+| `tests/` | `node:test`（`gallery-boids.test.mjs` を含む）。fixture は `tests/helpers.mjs` で一時ディレクトリに作成 | — |
 
 ## データ規約
 
@@ -91,16 +91,17 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 - 色は必ず CSS 変数（`--bg --surface --border --text --muted --accent --accent-text --syn-kw --syn-fn --syn-str --syn-num --syn-com`）。新しい色をハードコードしない。iframe 内のスケッチ背景 `#000` は例外。
 - テーマ既定値は `src/app/theme.ts` の `THEME_TOKENS` と `base.css` の `:root` の両方を同期。既定は **白地 `#ffffff`・黒文字・緑アクセント `#15803d`**。保存キーは `5ketch.theme.v2`（`localStorage`、ブラウザごと）。旧 `v1` のダークテーマは読み込まない。
 - UI テキストは日本語にしない（プロトタイプ同様の短い英字）。ドキュメントは日本語。操作類は `src/app/icons.ts` の SVG アイコン中心（設定・パネル・再生・表示モード・閉じる `×` は他より少し大きく 15〜20px）。
-- **ギャラリーの初期画面は円形落下物理シーン**（静的グリッド画面なし）。`gallery.ts` はマウント時に自動で `startDrop()` し、全作品 + ローカルの NEW ボール5個を円ボディとして落とす。`Space` のたびに新しいランダム線分と円サイズ・位置でリセットして落とし直す。
-- **円形マスク**: `.grid-card` は `clip-path: circle(40% at 50% 50%)`（箱の 80% 直径）。`gallery-physics.ts` の円半径は `size * 0.4` で見た目の円と一致させ、並進衝突・角速度（慣性モーメント）・接線摩擦・床バウンドを計算する。`gallery.ts` は transform の translate + rotate を毎フレーム反映。
-- **サイズ**: `FALL_SIZE_LEVELS` の 5 段階（50/78/114/160/220px の箱）から `pow(random, SIZE_POW)` で選択。既定 `SIZE_POW=2` で小さい円寄り。ミニマルなデザインでも円サイズは 5 段階のランダム。
-- **物理パラメータ**: `DEFAULT_PHYSICS_PARAMS`（GRAVITY/BOUNCE/FRICTION/SPIN/LINES/SPREAD/KICK/SIZE_POW/WALLS）。`Shift` で右上の `.physics-params`（タイトル無し・18px = 1.5倍）をトグル表示（下レイヤー、`pointer-events` はカード以外透過）。開くと先頭 GRAVITY を自動選択し、`↑`/`↓` で選択移動（先頭↔末尾ループ）、`←`/`→` で step 増減、行クリックでも選択。選択行は `.is-selected`（背景 `#0f0`・黒文字）。重力/反発/摩擦/壁は即時、本数/スプレッド/初速/回転/サイズ分布は次回リセットから。WALLS=0 で左右の壁なし（画面外へ出たボディは `active=false`）、WALLS=1 で左右バウンド。
-- **線分コリジョン**: `gallery.ts` が `Space` ごとに `LINES` 本（既定5、0〜16）のランダムな坂線を生成し、`<svg class="physics-lines">` に 4px 黒線で描画（下レイヤー）。`stepPhysics` は `PhysicsLine[]` を有限カプセルとして最近点で円と衝突させ、法線バウンド・接線摩擦・回転を計算する。
+- **ギャラリーの初期画面は Boids 円形シーン**（静的グリッド画面なし・落下モーションなし）。`gallery.ts` はマウント時に自動で `startBoids()` し、全作品 + ローカルの NEW ボール5個を Boids ボディとして動かし続ける。`Space` のたびに新しいランダムサイズ・位置・速度でリセットする。重力・床・左右の壁・硬い円衝突・線分コリジョンはない。
+- **円形マスク**: `.grid-card` は `clip-path: circle(40% at 50% 50%)`（箱の 80% 直径）。`gallery-boids.ts` の `CIRCLE_MASK_RATIO = 0.8` と対応し、`gallery.ts` は transform の translate のみを毎フレーム反映する（回転なし）。
+- **サイズ**: `BOID_SIZE_LEVELS` の 5 段階（50/78/114/160/220px の箱）から `pow(random, SIZE_POW)` で選択（`randomBoidSize`）。既定 `SIZE_POW=2` で小さい円寄り。
+- **Boids パラメータ**: `DEFAULT_BOIDS_PARAMS`（MAX_SPEED/MAX_FORCE/SEP_WEIGHT/ALIGN_WEIGHT/COHESION_WEIGHT/SEP_RADIUS/ALIGN_RADIUS/COHESION_RADIUS/BOUNDARY_RADIUS/BOUNDARY_WEIGHT/SIZE_POW）。`Shift` で右上の `.physics-params`（タイトル無し・18px = 1.5倍）をトグル表示（下レイヤー、`pointer-events` はカード以外透過）。開くと先頭 MAX_SPEED を自動選択し、`↑`/`↓` で選択移動（先頭↔末尾ループ）、`←`/`→` で step 増減、行クリックでも選択。選択行は `.is-selected`（背景 `#0f0`・黒文字）。速度/力/重み/半径/境界は即時、`SIZE_POW` は次回 `Space` リセットから。
+- **Boids 計算**: `gallery-boids.ts` は提供 HLSL の `CalculateSteeringForce` / `CheckNeighborParticle` / `CalculateFlockAcceleration` / `ApplyBoundaryForce` を 2D 移植。各ステアリングは `normalize(dir) * maxSpeed - velocity` を `maxForce` でクランプし、分離・整列・結合を各重みで合成。`stepBoids` は半陰的 Euler で位置更新し、速度を `maxSpeed` 以下に制限する。
+- **境界の内向き引力**: 境界は `BOUNDARY_RADIUS` を画面端 1.0 の拡大率とした矩形範囲（既定 1.12 = 画面外に少し余白を含む）。範囲内は境界加速度 0、範囲外は中心方向を向く目標速度 `maxSpeed` と現在速度の差を `maxForce` でクランプし、`BOUNDARY_WEIGHT` 倍して加える。ハードな壁はなく、円は画面外へ出てから戻る。
 - **ドラフト / NEW ボール**: ドラフトカードは `.is-draft` と `.grid-draft-ring`（`#0f0` 5px 円枠、DRAFT の文字バッジは出さない）、NEW は `.grid-new` を5個生成して `.grid-new-ring`（`#0f0` 4px円枠）+ `#0f0` の `+` アイコンのみ（`NEW` 文字なし、背景は `var(--bg)` の白）。
 - **5ketch ホバー**: `.gallery-watermark` の文字は `.gallery-watermark-char` として1文字ずつ span にし、各 span が `pointer-events: auto` と `:hover { color: #0f0; }` を持つ（親は pointer-events none）。ギャラリー内の「緑」（ドラフト枠 / NEW ボール / パラメータ選択 / 文字ホバー）はすべて `#0f0`。テーマの `--accent`（既定 `#15803d`）とは別物。
 - **背景 `5ketch`**: `.gallery-watermark` が白地中央に Jost・黒の大きな `5ketch` を z-index 0 で表示。パラメータパネルも同じ下レイヤー。カードは円形マスクで z-index 1（`.grid-view` は `pointer-events: none`、`.grid-card` のみ auto）。
 - **ギャラリーに設定アイコンを置かない**: `gallery.ts` はヘッダーも歯車ボタンも Drawer も持たない。テーマ設定はビューア / スタジオの歯車からのみ。公開ギャラリーも同じ。
-- **静的サムネイルのみ**: ギャラリーは `<img class="grid-thumb" loading="lazy">` だけを表示し、ライブ iframe / IntersectionObserver を置かない。落下中も pointerdown で即座に作品 / NEW ボールを開く（キーボードは Enter / Space）。rAF は静止・破棄で停止する。
+- **静的サムネイルのみ**: ギャラリーは `<img class="grid-thumb" loading="lazy">` だけを表示し、ライブ iframe / IntersectionObserver を置かない。Boids で動いていても pointerdown で即座に作品 / NEW ボールを開く（キーボードは Enter / Space）。rAF は Boids の間は動き続け、破棄で停止する。
 - ショートカット（コマンドパレット `Mod+Shift+P`/F1、クイックオープン `Mod+P`、タブ移動、表示モード、行操作など）は `src/local/quick-pick.ts` / `shortcuts.ts` / `studio.ts` のみ。一覧はローカル SETTINGS に表示し、公開 SETTINGS はテーマのみ。
 - スタジオ・ビューアのヘッダーは高さ 40px 固定、ドロワーは右 280px 固定（ギャラリーではヘッダーがないので `drawer-full` で top 0）、トーストは右下。公開ヘッダーに編集系ボタン（META/LIB/FILES/EDIT 等）を出さない。
 - CodeMirror のテーマは `src/local/studio.ts`（`dark: false`）。色は CSS 変数参照で定義する。
@@ -119,15 +120,15 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 変更後に必須:
 
 ```bash
-npm run check   # tsc --noEmit + node --test（validate / store / plugin / gallery-physics のテスト）
+npm run check   # tsc --noEmit + node --test（validate / store / plugin / gallery-boids のテスト）
 npm run thumbnails             # 全作品の thumb.webp を撮影（要 npx playwright install chromium）
 npm run thumbnails -- --missing
 npm run build   # build-static + verify-dist まで通ること
 ```
 
 - パス検証・新 API・ビルドフィルタを触ったら `tests/` にテストを追加（fixture は `makeFixture()` の一時ディレクトリを使い、実リポジトリの `sketches/` を汚さない）。
-- ローカル UI を触ったら `npm run dev` で確認: ギャラリーは最初から円形サムネイルが落下（iframe なし・設定アイコンなし・背景 5ketch）→ 円クリックでビューア → 鉛筆アイコンでエディタ（保存 `Cmd/Ctrl+S`、`Cmd/Ctrl+Enter` で再実行）→ LIB トグル / FROM SKETCH 登録 → META 保存 → SETTINGS のショートカット一覧 → 削除。`Shift` でパラメータ表示、行クリックで `#0f0` ハイライト、左右キーで値変更、`Space` で再落下も確認。Playwright 等で自動化する場合は一時作品を作り、終了時に削除する。
-- 公開 UI / ビルドを触ったら `npm run build && npm run preview` で「NEW/META/LIB/FILES/EDIT/設定アイコンが無い」「`public:false` が無い」「非公開サムネイルが無い」「`/api` が無い」「ギャラリーは最初から円形静止画が落下し iframe が無い」「Shift パラメータと Space 再落下・背景 5ketch」「作品を開くと iframe 内で p5 が動く」を確認。
+- ローカル UI を触ったら `npm run dev` で確認: ギャラリーは最初から円形サムネイルが Boids で漂い画面外へも出る（iframe なし・設定アイコンなし・背景 5ketch）→ 円クリックでビューア → 鉛筆アイコンでエディタ（保存 `Cmd/Ctrl+S`、`Cmd/Ctrl+Enter` で再実行）→ LIB トグル / FROM SKETCH 登録 → META 保存 → SETTINGS のショートカット一覧 → 削除。`Shift` でパラメータ表示、行クリックで `#0f0` ハイライト、上下キーで選択ループ、左右キーで値変更、`Space` で再シードも確認。Playwright 等で自動化する場合は一時作品を作り、終了時に削除する。
+- 公開 UI / ビルドを触ったら `npm run build && npm run preview` で「NEW/META/LIB/FILES/EDIT/設定アイコンが無い」「`public:false` が無い」「非公開サムネイルが無い」「`/api` が無い」「ギャラリーは最初から円形静止画が Boids で動き iframe が無い」「Shift パラメータと Space 再シード・背景 5ketch」「作品を開くと iframe 内で p5 が動く」を確認。
 - サムネイル撮影スクリプトは Playwright（devDependency）を使う。ブラウザは初回のみ `npx playwright install chromium`。CI の build は撮影を行わず、既存の `thumb.webp` をコピーする。
 - 既知の無害なログ: sandbox iframe 内で p5 がセンサー機能を検出しようとして "Permissions policy violation: accelerometer…" を出すことがある（機能に影響なし）。
 

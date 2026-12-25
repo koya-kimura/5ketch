@@ -1,14 +1,11 @@
 import {
-  CIRCLE_RADIUS_RATIO,
-  DEFAULT_PHYSICS_PARAMS,
-  createBody,
-  maxBodyMotion,
-  randomFallSize,
-  stepPhysics,
-  type PhysicsBody,
-  type PhysicsLine,
-  type PhysicsParams,
-} from './gallery-physics';
+  CIRCLE_MASK_RATIO,
+  DEFAULT_BOIDS_PARAMS,
+  randomBoidSize,
+  stepBoids,
+  type BoidsBody,
+  type BoidsParams,
+} from './gallery-boids';
 import { icon } from './icons';
 import { el, previewUrl } from './util';
 import type { Manifest, SketchSummary, View } from './types';
@@ -25,13 +22,13 @@ interface GalleryEntry {
   sketch?: SketchSummary;
 }
 
-interface FallingCard {
+interface BoidCard {
   card: HTMLElement;
-  body: PhysicsBody;
+  body: BoidsBody;
 }
 
 interface ParamDef {
-  key: keyof PhysicsParams;
+  key: keyof BoidsParams;
   label: string;
   min: number;
   max: number;
@@ -40,18 +37,19 @@ interface ParamDef {
 }
 
 const NEW_BUTTON_COUNT = 5;
-const LINE_NS = 'http://www.w3.org/2000/svg';
 
 const PARAM_DEFS: ParamDef[] = [
-  { key: 'gravity', label: 'GRAVITY', min: 0, max: 5000, step: 100, digits: 0 },
-  { key: 'bounce', label: 'BOUNCE', min: 0, max: 0.95, step: 0.02, digits: 2 },
-  { key: 'friction', label: 'FRICTION', min: 0, max: 1, step: 0.05, digits: 2 },
-  { key: 'spin', label: 'SPIN', min: 0, max: 8, step: 0.2, digits: 1 },
-  { key: 'lines', label: 'LINES', min: 0, max: 16, step: 1, digits: 0 },
-  { key: 'spread', label: 'SPREAD', min: 0.2, max: 1, step: 0.05, digits: 2 },
-  { key: 'kick', label: 'KICK', min: 0, max: 300, step: 10, digits: 0 },
+  { key: 'maxSpeed', label: 'MAX_SPEED', min: 0, max: 600, step: 10, digits: 0 },
+  { key: 'maxForce', label: 'MAX_FORCE', min: 0, max: 3000, step: 20, digits: 0 },
+  { key: 'separationWeight', label: 'SEP_WEIGHT', min: 0, max: 10, step: 0.1, digits: 1 },
+  { key: 'alignmentWeight', label: 'ALIGN_WEIGHT', min: 0, max: 10, step: 0.1, digits: 1 },
+  { key: 'cohesionWeight', label: 'COHESION_WEIGHT', min: 0, max: 10, step: 0.1, digits: 1 },
+  { key: 'separationRadius', label: 'SEP_RADIUS', min: 0, max: 400, step: 10, digits: 0 },
+  { key: 'alignmentRadius', label: 'ALIGN_RADIUS', min: 0, max: 600, step: 10, digits: 0 },
+  { key: 'cohesionRadius', label: 'COHESION_RADIUS', min: 0, max: 800, step: 10, digits: 0 },
+  { key: 'boundaryRadius', label: 'BOUNDARY_RADIUS', min: 0.8, max: 2, step: 0.02, digits: 2 },
+  { key: 'boundaryWeight', label: 'BOUNDARY_WEIGHT', min: 0, max: 10, step: 0.1, digits: 1 },
   { key: 'sizePow', label: 'SIZE_POW', min: 0.25, max: 5, step: 0.25, digits: 2 },
-  { key: 'walls', label: 'WALLS', min: 0, max: 1, step: 1, digits: 0 },
 ];
 
 function clamp(value: number, min: number, max: number): number {
@@ -63,18 +61,18 @@ function formatParam(def: ParamDef, value: number): string {
 }
 
 /**
- * Gallery home = falling circle scene (no static grid).
+ * Gallery home = Boids circle scene (no static grid, no falling motion).
  * Circles are masked thumbnails (80% diameter), five pow-distributed sizes,
- * full circle collision + rotational impulses. "5ketch" and the Shift
- * parameter panel sit on the layer below the circles.
+ * and move with separation/alignment/cohesion plus a boundary inward force.
+ * "5ketch" and the Shift parameter panel sit on the layer below the circles.
  */
 export function mountGallery({ manifest, local = false, onNew }: GalleryOptions): View {
   let newBusy = false;
   const entries: GalleryEntry[] = [];
-  const params: PhysicsParams = { ...DEFAULT_PHYSICS_PARAMS };
+  const params: BoidsParams = { ...DEFAULT_BOIDS_PARAMS };
   let paramsVisible = false;
-  let selectedParam: keyof PhysicsParams | null = null;
-  const paramRows = new Map<keyof PhysicsParams, { row: HTMLElement; valueEl: HTMLElement }>();
+  let selectedParam: keyof BoidsParams | null = null;
+  const paramRows = new Map<keyof BoidsParams, { row: HTMLElement; valueEl: HTMLElement }>();
 
   function openPlay(sketch: SketchSummary): void {
     location.hash = `#/sketch/${encodeURIComponent(sketch.id)}`;
@@ -101,7 +99,7 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
     }
   }
 
-  function selectParam(key: keyof PhysicsParams | null): void {
+  function selectParam(key: keyof BoidsParams | null): void {
     selectedParam = key;
     refreshParamRows();
   }
@@ -141,11 +139,6 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
     { class: 'gallery-watermark', 'aria-hidden': 'true' },
     ...'5ketch'.split('').map((char) => el('span', { class: 'gallery-watermark-char' }, char)),
   );
-  const lineSvg = document.createElementNS(LINE_NS, 'svg');
-  lineSvg.setAttribute('class', 'physics-lines');
-  lineSvg.setAttribute('aria-hidden', 'true');
-  lineSvg.setAttribute('preserveAspectRatio', 'none');
-
   const paramsPanel = el('aside', {
     class: 'physics-params',
     'aria-label': 'Physics parameters',
@@ -266,156 +259,78 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
   }
 
   /* ------------------------------------------------------------------ *
-   * Physics scene
+   * Boids scene
    * ------------------------------------------------------------------ */
-  let physicsRaf = 0;
+  let boidsRaf = 0;
   let initRaf = 0;
   let lastTime = 0;
-  let slowFrames = 0;
-  let fallingCards: FallingCard[] = [];
-  let activeLines: PhysicsLine[] = [];
+  let viewWidth = window.innerWidth;
+  let viewHeight = window.innerHeight;
+  let boidCards: BoidCard[] = [];
+  let boidBodies: BoidsBody[] = [];
 
-  function generateLines(count: number, width: number, height: number): PhysicsLine[] {
-    const total = Math.max(0, Math.round(Number.isFinite(count) ? count : 0));
-    if (total === 0) return [];
-    const lines: PhysicsLine[] = [];
-    const bandTop = height * 0.14;
-    const bandBottom = height * 0.88;
-    const band = (bandBottom - bandTop) / total;
-    for (let index = 0; index < total; index += 1) {
-      const cy = bandTop + band * (index + 0.5) + (Math.random() - 0.5) * band * 0.45;
-      const length = width * (0.22 + Math.random() * 0.28);
-      const angle = (index % 2 === 0 ? 1 : -1) * (0.08 + Math.random() * 0.26);
-      const cx = width * 0.5 + (Math.random() - 0.5) * width * 0.34;
-      const dx = Math.cos(angle) * length * 0.5;
-      const dy = Math.sin(angle) * length * 0.5;
-      lines.push({ x1: cx - dx, y1: cy - dy, x2: cx + dx, y2: cy + dy });
-    }
-    return lines;
+  function measure(): void {
+    viewWidth = grid.clientWidth || window.innerWidth;
+    viewHeight = grid.clientHeight || window.innerHeight;
+    canvas.style.height = `${viewHeight}px`;
   }
 
-  function renderLines(lines: PhysicsLine[], width: number, height: number): void {
-    lineSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    lineSvg.replaceChildren();
-    for (const line of lines) {
-      const node = document.createElementNS(LINE_NS, 'line');
-      node.setAttribute('class', 'physics-line');
-      node.setAttribute('x1', line.x1.toFixed(2));
-      node.setAttribute('y1', line.y1.toFixed(2));
-      node.setAttribute('x2', line.x2.toFixed(2));
-      node.setAttribute('y2', line.y2.toFixed(2));
-      lineSvg.append(node);
-    }
-  }
-
-  function applyBodyTransform(card: HTMLElement, body: PhysicsBody): void {
+  function applyBodyTransform(card: HTMLElement, body: BoidsBody): void {
     const left = body.x - body.size / 2;
     const top = body.y - body.size / 2;
-    card.style.transform = `translate3d(${left.toFixed(2)}px, ${top.toFixed(2)}px, 0) rotate(${body.angle.toFixed(3)}rad)`;
+    card.style.transform = `translate3d(${left.toFixed(2)}px, ${top.toFixed(2)}px, 0)`;
   }
 
-  function stepFalling(now: number): void {
-    physicsRaf = 0;
-    if (fallingCards.length === 0) return;
+  function stepScene(now: number): void {
+    boidsRaf = 0;
+    if (boidBodies.length === 0) return;
     const dt = Math.min(0.033, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
-    const width = grid.clientWidth || window.innerWidth;
-    const height = grid.clientHeight || window.innerHeight;
-    canvas.style.height = `${height}px`;
-    const bodies = fallingCards.map((item) => item.body);
-    stepPhysics(bodies, dt, width, height, params, activeLines);
-    for (const item of fallingCards) {
-      if (!item.body.active) continue;
-      applyBodyTransform(item.card, item.body);
-    }
-    const motion = maxBodyMotion(bodies);
-    if (motion < 12) slowFrames += 1;
-    else slowFrames = 0;
-    if (bodies.some((body) => body.active) && slowFrames < 24) {
-      physicsRaf = requestAnimationFrame(stepFalling);
-    }
+    stepBoids(boidBodies, dt, viewWidth, viewHeight, params);
+    for (const item of boidCards) applyBodyTransform(item.card, item.body);
+    boidsRaf = requestAnimationFrame(stepScene);
   }
 
-  function startDrop(): void {
+  function startBoids(): void {
     if (entries.length === 0) return;
-    if (physicsRaf) cancelAnimationFrame(physicsRaf);
-    physicsRaf = 0;
-    slowFrames = 0;
-    grid.classList.add('is-falling');
-    canvas.classList.add('is-falling');
-    const width = grid.clientWidth || window.innerWidth;
-    const height = grid.clientHeight || window.innerHeight;
-    canvas.style.height = `${height}px`;
-    activeLines = generateLines(params.lines, width, height);
-    renderLines(activeLines, width, height);
-    const spread = clamp(params.spread, 0.15, 1);
-    const fieldWidth = width * spread;
-    const fieldLeft = (width - fieldWidth) / 2;
-    const kick = Math.max(0, params.kick);
-    const spinScale = Math.max(0, params.spin);
-    fallingCards = [];
+    if (boidsRaf) cancelAnimationFrame(boidsRaf);
+    boidsRaf = 0;
+    measure();
+    boidCards = [];
+    boidBodies = [];
 
-    // Pick the five-tier sizes first, then pack the circles loosely in a tall
-    // chute above the viewport inside the SPREAD field. This avoids an initial
-    // overlap explosion pushing circles straight to the screen edges.
-    const sizes = entries.map(() => randomFallSize(Math.random, params.sizePow));
-    const totalArea = sizes.reduce((sum, size) => {
-      const radius = size * CIRCLE_RADIUS_RATIO;
-      return sum + Math.PI * radius * radius;
-    }, 0);
-    const packHeight = Math.max(300, totalArea / Math.max(1, fieldWidth * 0.55) + 180);
-    const placed: Array<{ x: number; y: number; radius: number }> = [];
-    for (let index = 0; index < entries.length; index += 1) {
-      const entry = entries[index];
-      const size = sizes[index];
-      const radius = size * CIRCLE_RADIUS_RATIO;
-      const minX = fieldLeft + radius;
-      const maxX = fieldLeft + fieldWidth - radius;
-      let x = maxX > minX ? minX + Math.random() * (maxX - minX) : width / 2;
-      let y = -radius - Math.random() * packHeight;
-      let placedOk = false;
-      for (let attempt = 0; attempt < 160; attempt += 1) {
-        const candidateX = maxX > minX ? minX + Math.random() * (maxX - minX) : width / 2;
-        const candidateY = -radius - Math.random() * packHeight;
-        const clear = placed.every((other) => {
-          const dx = other.x - candidateX;
-          const dy = other.y - candidateY;
-          const minDist = other.radius + radius + 10;
-          return dx * dx + dy * dy >= minDist * minDist;
-        });
-        if (clear) {
-          x = candidateX;
-          y = candidateY;
-          placedOk = true;
-          break;
-        }
-      }
-      if (!placedOk) {
-        // Extremely tight fields: stack the remaining circles upward without overlap.
-        const top = placed.reduce((min, other) => Math.min(min, other.y - other.radius), 0);
-        y = top - radius - 12;
-      }
-      placed.push({ x, y, radius });
-      const body = createBody(
+    const marginX = viewWidth * 0.04;
+    const marginY = viewHeight * 0.04;
+    const minX = -marginX;
+    const maxX = viewWidth + marginX;
+    const minY = -marginY;
+    const maxY = viewHeight + marginY;
+    const speedBase = Math.max(0, params.maxSpeed);
+
+    for (const entry of entries) {
+      const size = randomBoidSize(Math.random, params.sizePow);
+      const angle = Math.random() * Math.PI * 2;
+      const speed = speedBase * (0.35 + Math.random() * 0.5);
+      const body: BoidsBody = {
+        x: minX + Math.random() * (maxX - minX),
+        y: minY + Math.random() * (maxY - minY),
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
         size,
-        x,
-        y,
-        (Math.random() - 0.5) * 2 * kick,
-        20 + Math.random() * 80,
-        (Math.random() - 0.5) * Math.PI,
-        (Math.random() - 0.5) * 2 * spinScale,
-      );
-      entry.card.classList.add('is-falling');
+        radius: size * (CIRCLE_MASK_RATIO / 2),
+      };
+      entry.card.classList.add('is-active');
       entry.card.style.left = '0px';
       entry.card.style.top = '0px';
       entry.card.style.width = `${size}px`;
       entry.card.style.height = `${size}px`;
       applyBodyTransform(entry.card, body);
-      fallingCards.push({ card: entry.card, body });
+      boidCards.push({ card: entry.card, body });
+      boidBodies.push(body);
     }
 
     lastTime = performance.now();
-    physicsRaf = requestAnimationFrame(stepFalling);
+    boidsRaf = requestAnimationFrame(stepScene);
   }
 
   function onKeyDown(event: KeyboardEvent): void {
@@ -451,22 +366,24 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
     }
     event.preventDefault();
     if (event.repeat) return;
-    startDrop();
+    startBoids();
   }
 
-  const rootEl = el('div', { class: 'gallery-root' }, watermark, lineSvg, paramsPanel, grid);
+  const rootEl = el('div', { class: 'gallery-root' }, watermark, paramsPanel, grid);
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('resize', measure);
   initRaf = requestAnimationFrame(() => {
     initRaf = 0;
-    startDrop();
+    startBoids();
   });
 
   return {
     el: rootEl,
     destroy() {
       if (initRaf) cancelAnimationFrame(initRaf);
-      if (physicsRaf) cancelAnimationFrame(physicsRaf);
+      if (boidsRaf) cancelAnimationFrame(boidsRaf);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', measure);
     },
   };
 }
