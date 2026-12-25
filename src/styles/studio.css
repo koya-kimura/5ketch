@@ -3,7 +3,7 @@
    ========================================= */
 .title-input {
   height: 100%;
-  width: 170px;
+  width: 190px;
   padding: 0 12px;
   border-right: 1px solid var(--border);
   background: transparent;
@@ -162,11 +162,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
+  width: 28px;
   height: 100%;
   color: inherit;
-  font-size: 12px;
   opacity: 0.7;
+}
+
+.file-tab-close .ico {
+  width: 15px;
+  height: 15px;
 }
 
 .file-tab-close:hover {
@@ -556,4 +560,302 @@
   color: var(--muted);
   font-size: 11px;
   letter-spacing: 0.06em;
+}
+
+/* ---------- Header icon variants ---------- */
+.header-group.center {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.header-group.center .h-btn.icon-btn,
+.header-group.right .h-btn.icon-btn {
+  width: 40px;
+  padding: 0;
+}
+
+/* ---------- Library picker / selects ---------- */
+.drawer-section-label {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+.drawer-select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 0;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.lib-row-btn,
+.asset-copy,
+.asset-del {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
+}
+
+.lib-row-btn .ico,
+.asset-copy .ico,
+.asset-del .ico {
+  width: 15px;
+  height: 15px;
+}
+
+.lib-row-btn:hover .ico,
+.asset-copy:hover .ico,
+.asset-del:hover .ico {
+  color: var(--accent-text);
+}
+
+/* ---------- Settings: shortcut reference ---------- */
+.shortcuts-section {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcut-group {
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcut-group:last-child {
+  border-bottom: none;
+}
+
+.shortcut-group-title {
+  padding: 8px 12px 4px;
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.shortcut-row {
+  display: grid;
+  grid-template-columns: 128px 1fr;
+  gap: 6px;
+  align-items: baseline;
+  padding: 4px 12px 5px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.shortcut-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  color: var(--text);
+}
+
+.shortcut-keys kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.shortcut-row-label {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+/* ---------- Quick pick (Cmd/Ctrl+P, Cmd/Ctrl+Shift+P) ---------- */
+.quick-pick-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 16px 16px;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.quick-pick-panel {
+  width: min(600px, 100%);
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--text);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.quick-pick-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.quick-pick-input-row .ico {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+}
+
+.quick-pick-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.quick-pick-input::placeholder {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.quick-pick-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.quick-pick-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.quick-pick-item.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.quick-pick-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.quick-pick-hint {
+  align-self: center;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.quick-pick-item.active .quick-pick-hint,
+.quick-pick-item.active .quick-pick-detail {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.quick-pick-detail {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.quick-pick-empty {
+  padding: 14px 12px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+/* Gallery tile play + new tile have no hover-only affordances. */
+.grid-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.reset-btn .ico {
+  width: 14px;
+  height: 14px;
+}
+
+.drawer-action-btn {
+  gap: 6px;
+}
+
+.drawer-action-btn .ico {
+  width: 15px;
+  height: 15px;
+}
+
+.meta-id {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.meta-id .ico {
+  width: 13px;
+  height: 13px;
+}
+
+.danger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.danger-btn .ico {
+  width: 15px;
+  height: 15px;
+}
+
+.dropzone {
+  gap: 6px;
+}
+
+.dropzone .ico {
+  width: 18px;
+  height: 18px;
+}
+
+.shortcut-plus {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1;
 }

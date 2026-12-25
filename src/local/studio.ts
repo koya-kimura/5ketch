@@ -1,5 +1,16 @@
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  copyLineDown,
+  copyLineUp,
+  defaultKeymap,
+  deleteLine,
+  history,
+  historyKeymap,
+  indentWithTab,
+  moveLineDown,
+  moveLineUp,
+  toggleComment,
+} from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import {
   HighlightStyle,
@@ -23,6 +34,7 @@ import { tags as t } from '@lezer/highlight';
 import { LICENSES } from '../../shared/licenses.mjs';
 import { isCodeFileName, sanitizeCodeFileName } from '../../shared/validate.mjs';
 import { Drawer } from '../app/drawer';
+import { icon, type IconName } from '../app/icons';
 import { buildThemePanel } from '../app/theme';
 import type { AssetInfo, LibraryEntry, LocalPanel, SketchMeta, View } from '../app/types';
 import {
@@ -36,6 +48,8 @@ import {
 } from '../app/util';
 import '../styles/studio.css';
 import { api, errorText } from './api';
+import { QuickPick, type QuickPickItem } from './quick-pick';
+import { SHORTCUT_GROUPS, keyLabel, shortcutText } from './shortcuts';
 
 type Mode = 'code' | 'split' | 'full';
 
@@ -100,7 +114,7 @@ const editorTheme = EditorView.theme(
       padding: '0 6px',
     },
   },
-  { dark: true },
+  { dark: false },
 );
 
 const jsHighlight = HighlightStyle.define([
@@ -247,39 +261,63 @@ export async function createStudio(sketchId: string): Promise<View> {
   });
 
   const panelNames: LocalPanel[] = ['meta', 'lib', 'files', 'set'];
+  const panelTitles: Record<LocalPanel, string> = {
+    meta: 'META',
+    lib: 'LIBRARY',
+    files: 'FILES',
+    set: 'SETTINGS',
+  };
+  const panelIcons: Record<LocalPanel, IconName> = {
+    meta: 'meta',
+    lib: 'library',
+    files: 'files',
+    set: 'settings',
+  };
+  const panelShortcuts: Record<LocalPanel, string[]> = {
+    meta: ['Mod', 'Shift', 'M'],
+    lib: ['Mod', 'Shift', 'L'],
+    files: ['Mod', 'Shift', 'E'],
+    set: ['Mod', ','],
+  };
+  let lastPanel: LocalPanel = 'set';
   const drawerButtons = {} as Record<LocalPanel, HTMLButtonElement>;
   for (const name of panelNames) {
     const btn = el(
       'button',
       {
-        class: `h-btn${name === 'lib' ? ' accent-outline' : ''}`,
+        class: `h-btn icon-btn${name === 'lib' ? ' accent-outline' : ''}`,
         type: 'button',
         'data-drawer': name,
-        title: name.toUpperCase(),
+        title: `${panelTitles[name]} (${shortcutText(panelShortcuts[name])})`,
+        'aria-label': panelTitles[name],
       },
-      name.toUpperCase(),
+      icon(panelIcons[name], 18),
     );
-    btn.addEventListener('click', () => {
-      drawer.toggle(name, name.toUpperCase(), () => buildPanel(name));
-    });
+    btn.addEventListener('click', () => togglePanel(name));
     drawerButtons[name] = btn;
   }
-  drawer.onChange = () => {
-    for (const name of panelNames) drawerButtons[name].classList.toggle('active', drawer.current === name);
+  drawer.onChange = (name) => {
+    if (name && panelNames.includes(name as LocalPanel)) lastPanel = name as LocalPanel;
+    for (const panelName of panelNames) {
+      drawerButtons[panelName].classList.toggle('active', drawer.current === panelName);
+    }
   };
 
   const modeNames: Mode[] = ['code', 'split', 'full'];
+  const modeIcons: Record<Mode, IconName> = { code: 'code', split: 'split', full: 'full' };
+  const modeKeys: Record<Mode, string> = { code: '1', split: '2', full: '3' };
   const modeButtons = {} as Record<Mode, HTMLButtonElement>;
   for (const name of modeNames) {
     const btn = el(
       'button',
       {
-        class: `h-btn${name === mode ? ' active' : ''}`,
+        class: `h-btn icon-btn${name === mode ? ' active' : ''}`,
         type: 'button',
         'data-mode': name,
-        title: `${name.toUpperCase()} view`,
+        title: `${name.toUpperCase()} view (${shortcutText(['Alt', modeKeys[name]])})`,
+        'aria-label': `${name.toUpperCase()} view`,
       },
-      name.toUpperCase(),
+      icon(modeIcons[name], 18),
     );
     btn.addEventListener('click', () => setMode(name));
     modeButtons[name] = btn;
@@ -291,7 +329,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   const statusState = el('button', {
     class: 'status-state',
     type: 'button',
-    title: 'Save all (Cmd/Ctrl+S)',
+    title: `Save all (${shortcutText(['Mod', 'S'])})`,
   });
   const statusPos = el('span', { class: 'status-pos' }, 'LN 1 / COL 1');
   const statusBar = el('div', { class: 'editor-status' }, statusFile, statusState, statusPos);
@@ -311,8 +349,13 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   const playBtn = el(
     'button',
-    { class: 'h-btn', type: 'button', title: 'Save & Run (Cmd/Ctrl+Enter)' },
-    '▶ PLAY',
+    {
+      class: 'h-btn icon-btn',
+      type: 'button',
+      title: `Save & Run (${shortcutText(['Mod', 'Enter'])})`,
+      'aria-label': 'Save & Run',
+    },
+    icon('play', 18),
   );
   playBtn.addEventListener('click', () => void runPreview());
   statusState.addEventListener('click', () => void manualSave());
@@ -321,7 +364,16 @@ export async function createStudio(sketchId: string): Promise<View> {
   const header = el(
     'header',
     { class: 'header' },
-    el('div', { class: 'header-group left' }, el('a', { class: 'h-btn', href: '#/', title: 'Back to gallery' }, '← GRID'), titleInput),
+    el(
+      'div',
+      { class: 'header-group left' },
+      el(
+        'a',
+        { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' },
+        icon('back', 18),
+      ),
+      titleInput,
+    ),
     el('div', { class: 'header-group center' }, playBtn, modeButtons.code, modeButtons.split, modeButtons.full),
     el(
       'div',
@@ -335,6 +387,26 @@ export async function createStudio(sketchId: string): Promise<View> {
   );
 
   const rootEl = el('div', {}, header, el('main', { class: 'workspace' }, studioEl), drawer.el);
+  const quickPick = new QuickPick(rootEl);
+
+  function panelTitle(name: LocalPanel): string {
+    return panelTitles[name];
+  }
+
+  function togglePanel(name: LocalPanel): void {
+    lastPanel = name;
+    drawer.toggle(name, panelTitle(name), () => buildPanel(name));
+  }
+
+  function openPanel(name: LocalPanel): void {
+    lastPanel = name;
+    if (!drawer.isOpen(name)) drawer.open(name, panelTitle(name), buildPanel(name));
+  }
+
+  function toggleLastPanel(): void {
+    if (drawer.current) drawer.close();
+    else openPanel(lastPanel);
+  }
 
   /* ------------------------------------------------------------------ *
    * Small helpers
@@ -458,6 +530,12 @@ export async function createStudio(sketchId: string): Promise<View> {
           return true;
         },
       },
+      { key: 'Alt-ArrowUp', preventDefault: true, run: moveLineUp },
+      { key: 'Alt-ArrowDown', preventDefault: true, run: moveLineDown },
+      { key: 'Shift-Alt-ArrowUp', preventDefault: true, run: copyLineUp },
+      { key: 'Shift-Alt-ArrowDown', preventDefault: true, run: copyLineDown },
+      { key: 'Mod-Shift-k', preventDefault: true, run: deleteLine },
+      { key: 'Mod-/', preventDefault: true, run: toggleComment },
     ]),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
     EditorView.updateListener.of((update) => {
@@ -601,7 +679,7 @@ export async function createStudio(sketchId: string): Promise<View> {
                 void deleteFile(name);
               },
             },
-            '×',
+            icon('close', 15),
           ),
         );
       }
@@ -808,8 +886,30 @@ export async function createStudio(sketchId: string): Promise<View> {
       case 'files':
         return buildAssetsPanel();
       case 'set':
-        return buildThemePanel();
+        return buildSettingsPanel();
     }
+  }
+
+  function buildShortcutsPanel(): HTMLElement {
+    const section = el('section', { class: 'shortcuts-section', 'aria-label': 'Keyboard shortcuts' });
+    section.append(el('div', { class: 'drawer-section-label' }, 'SHORTCUTS'));
+    for (const group of SHORTCUT_GROUPS) {
+      const groupEl = el('div', { class: 'shortcut-group' }, el('div', { class: 'shortcut-group-title' }, group.title));
+      for (const item of group.items) {
+        const keys = el('span', { class: 'shortcut-keys' });
+        item.keys.forEach((token, index) => {
+          if (index > 0) keys.append(el('span', { class: 'shortcut-plus' }, '+'));
+          keys.append(el('kbd', {}, keyLabel(token)));
+        });
+        groupEl.append(el('div', { class: 'shortcut-row' }, keys, el('span', { class: 'shortcut-row-label' }, item.label)));
+      }
+      section.append(groupEl);
+    }
+    return section;
+  }
+
+  function buildSettingsPanel(): HTMLElement {
+    return el('div', { class: 'drawer-panel settings-panel' }, buildThemePanel(), buildShortcutsPanel());
   }
 
   function toggleRow(
@@ -951,7 +1051,12 @@ export async function createStudio(sketchId: string): Promise<View> {
       ),
     );
 
-    const idRow = el('div', { class: 'meta-id', title: 'Click to copy id' }, `ID  ${meta.id}`);
+    const idRow = el(
+      'div',
+      { class: 'meta-id', title: 'Click to copy id' },
+      icon('copy', 13),
+      el('span', {}, `ID  ${meta.id}`),
+    );
     idRow.addEventListener('click', () => {
       void copyToClipboard(meta.id).then((ok) => showToast(ok ? `COPIED: ${meta.id}` : 'COPY_ERR'));
     });
@@ -965,7 +1070,8 @@ export async function createStudio(sketchId: string): Promise<View> {
           type: 'button',
           onclick: () => void handleDeleteSketch(),
         },
-        'DELETE SKETCH',
+        icon('trash', 15),
+        el('span', {}, 'DELETE SKETCH'),
       ),
     );
 
@@ -999,7 +1105,11 @@ export async function createStudio(sketchId: string): Promise<View> {
       'form',
       { class: 'drawer-form' },
       urlInput,
-      el('button', { class: 'drawer-action-btn', type: 'submit', title: 'Add remote library' }, '+'),
+      el(
+        'button',
+        { class: 'drawer-action-btn', type: 'submit', title: 'Add remote library', 'aria-label': 'Add remote library' },
+        icon('plus', 16),
+      ),
     );
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -1031,8 +1141,64 @@ export async function createStudio(sketchId: string): Promise<View> {
 
     panel.append(form);
     panel.append(
-      el('label', { class: 'drawer-action-btn full', title: 'Register a local .js file as a library' }, '+ .JS', fileInput),
+      el(
+        'label',
+        { class: 'drawer-action-btn full', title: 'Register a local .js file as a library' },
+        icon('upload', 15),
+        el('span', {}, '+ .JS'),
+        fileInput,
+      ),
     );
+
+    // Add a library directly from a saved sketch code file.
+    panel.append(el('div', { class: 'drawer-section-label' }, 'FROM SKETCH'));
+    const picker = el('select', {
+      class: 'drawer-input drawer-select',
+      'aria-label': 'Sketch file to register as a library',
+    });
+    picker.disabled = true;
+    picker.append(el('option', { value: '' }, 'SELECT SKETCH FILE…'));
+    const addFromSketchBtn = el(
+      'button',
+      {
+        class: 'drawer-action-btn',
+        type: 'submit',
+        title: 'Add selected sketch file as a library',
+        'aria-label': 'Add selected sketch file as a library',
+        disabled: true,
+      },
+      icon('plus', 16),
+    );
+    const sketchForm = el('form', { class: 'drawer-form' }, picker, addFromSketchBtn);
+    sketchForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const value = picker.value;
+      if (!value) return;
+      const slash = value.lastIndexOf('/');
+      if (slash <= 0) return;
+      void registerLibraryFromSketch(value.slice(0, slash), value.slice(slash + 1));
+    });
+    picker.addEventListener('change', () => {
+      addFromSketchBtn.disabled = !picker.value;
+    });
+    panel.append(sketchForm);
+    void api
+      .listSketchFiles()
+      .then((res) => {
+        if (!picker.isConnected) return;
+        for (const group of res.sketches) {
+          for (const file of group.files) {
+            const suffix = group.id === id ? ' · THIS' : '';
+            picker.append(
+              el('option', { value: `${group.id}/${file}` }, `${group.title} / ${file}${suffix}`),
+            );
+          }
+        }
+        picker.disabled = false;
+      })
+      .catch((error) => {
+        showToast(errorText(error, 'FILES_ERR'));
+      });
 
     for (const entry of registry) {
       const enabled = entry.builtin || meta.libraries.includes(entry.id);
@@ -1058,7 +1224,7 @@ export async function createStudio(sketchId: string): Promise<View> {
               'aria-label': `Remove ${entry.name}`,
               onclick: () => void handleRemoveLibrary(entry),
             },
-            '×',
+            icon('close', 15),
           ),
         );
         const toggle = el('button', {
@@ -1075,6 +1241,23 @@ export async function createStudio(sketchId: string): Promise<View> {
       panel.append(row);
     }
     return panel;
+  }
+
+  async function registerLibraryFromSketch(sketchId: string, fileName: string): Promise<void> {
+    try {
+      if (sketchId === id && filesDirty()) {
+        const savedOk = await saveAll();
+        if (!savedOk) return;
+      }
+      const res = await api.addLibraryFromSketch(sketchId, fileName);
+      registry = res.registry.libraries;
+      const wasEnabled = res.updated && !res.entry.builtin && meta.libraries.includes(res.entry.id);
+      refreshLibsUi();
+      showToast(`${res.updated ? 'LIB_UPDATED' : 'LIB_ADD'}: ${res.entry.name}`);
+      if (wasEnabled) reloadPreview();
+    } catch (error) {
+      showToast(errorText(error, 'LIB_ERR'));
+    }
   }
 
   async function toggleLibrary(libId: string): Promise<void> {
@@ -1150,7 +1333,8 @@ export async function createStudio(sketchId: string): Promise<View> {
     const dropzone = el(
       'label',
       { class: 'dropzone', title: 'Upload assets or .js tabs' },
-      el('span', {}, '+ DROP / SELECT'),
+      icon('upload', 18),
+      el('span', {}, 'DROP / SELECT'),
       fileInput,
     );
     dropzone.addEventListener('dragover', (event) => {
@@ -1180,11 +1364,12 @@ export async function createStudio(sketchId: string): Promise<View> {
               class: 'asset-copy',
               type: 'button',
               title: `Copy path ${asset.path}`,
+              'aria-label': `Copy path ${asset.path}`,
               onclick: () => {
                 void copyToClipboard(asset.path).then((ok) => showToast(ok ? `COPIED: ${asset.path}` : 'COPY_ERR'));
               },
             },
-            'COPY',
+            icon('copy', 15),
           ),
           el(
             'button',
@@ -1195,7 +1380,7 @@ export async function createStudio(sketchId: string): Promise<View> {
               'aria-label': `Delete ${asset.name}`,
               onclick: () => void handleDeleteAsset(asset),
             },
-            '×',
+            icon('close', 15),
           ),
         ),
       );
@@ -1245,32 +1430,213 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   /* ------------------------------------------------------------------ *
+   * Commands / quick pick / VS Code-like shortcuts
+   * ------------------------------------------------------------------ */
+  function cycleTab(delta: number): void {
+    if (meta.files.length < 2) return;
+    const index = meta.files.indexOf(activeFile);
+    if (index < 0) return;
+    const next = meta.files[(index + delta + meta.files.length) % meta.files.length];
+    switchFile(next);
+  }
+
+  async function openQuickOpen(): Promise<void> {
+    const items: QuickPickItem[] = meta.files.map((name, index) => ({
+      id: name,
+      label: name,
+      detail: name === activeFile ? 'active tab' : 'code tab',
+      hint: String(index + 1).padStart(2, '0'),
+    }));
+    const chosen = await quickPick.choose({
+      title: 'Go to file',
+      placeholder: 'Go to code tab…',
+      items,
+      emptyText: 'NO CODE TABS',
+    });
+    if (!view.dom.isConnected) return;
+    if (chosen) switchFile(chosen.id);
+    view.focus();
+  }
+
+  async function openCommandPalette(): Promise<void> {
+    const items: QuickPickItem[] = [
+      { id: 'save', label: 'File: Save all files + metadata', hint: shortcutText(['Mod', 'S']) },
+      { id: 'run', label: 'Run: Save & run preview', hint: shortcutText(['Mod', 'Enter']) },
+      { id: 'new-file', label: 'File: New code tab' },
+      { id: 'rename-file', label: 'File: Rename active tab', hint: 'F2' },
+      { id: 'delete-file', label: 'File: Delete active tab' },
+      { id: 'lib-from-active', label: 'Library: Add active tab from sketch', detail: `${id}/${activeFile}` },
+      { id: 'panel-meta', label: 'Panel: Open META', hint: shortcutText(['Mod', 'Shift', 'M']) },
+      { id: 'panel-lib', label: 'Panel: Open LIBRARY', hint: shortcutText(['Mod', 'Shift', 'L']) },
+      { id: 'panel-files', label: 'Panel: Open FILES', hint: shortcutText(['Mod', 'Shift', 'E']) },
+      { id: 'settings', label: 'Panel: Open SETTINGS + shortcuts', hint: shortcutText(['Mod', ',']) },
+      { id: 'mode-code', label: 'View: CODE', hint: shortcutText(['Alt', '1']) },
+      { id: 'mode-split', label: 'View: SPLIT', hint: shortcutText(['Alt', '2']) },
+      { id: 'mode-full', label: 'View: FULL preview', hint: shortcutText(['Alt', '3']) },
+      { id: 'close-panel', label: 'Panel: Close open panel', hint: 'Esc' },
+      { id: 'gallery', label: 'Go: Back to gallery' },
+    ];
+    const chosen = await quickPick.choose({
+      title: 'Command palette',
+      placeholder: 'Type a command…',
+      items,
+      emptyText: 'NO COMMANDS',
+    });
+    if (!view.dom.isConnected) return;
+    if (!chosen) {
+      view.focus();
+      return;
+    }
+    await runCommand(chosen.id);
+    if (view.dom.isConnected && !drawer.current && document.activeElement === document.body) view.focus();
+  }
+
+  async function runCommand(commandId: string): Promise<void> {
+    switch (commandId) {
+      case 'save':
+        await manualSave();
+        break;
+      case 'run':
+        await runPreview();
+        break;
+      case 'new-file':
+        await addFile();
+        break;
+      case 'rename-file':
+        startRename(activeFile);
+        break;
+      case 'delete-file':
+        await deleteFile(activeFile);
+        break;
+      case 'lib-from-active':
+        await registerLibraryFromSketch(id, activeFile);
+        break;
+      case 'panel-meta':
+        openPanel('meta');
+        break;
+      case 'panel-lib':
+        openPanel('lib');
+        break;
+      case 'panel-files':
+        openPanel('files');
+        break;
+      case 'settings':
+        openPanel('set');
+        break;
+      case 'mode-code':
+        setMode('code');
+        break;
+      case 'mode-split':
+        setMode('split');
+        break;
+      case 'mode-full':
+        setMode('full');
+        break;
+      case 'close-panel':
+        drawer.close();
+        break;
+      case 'gallery':
+        location.hash = '#/';
+        break;
+      default:
+        break;
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
    * Global shortcuts / unload guards
    * ------------------------------------------------------------------ */
   function onGlobalKeyDown(event: KeyboardEvent): void {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || quickPick.isOpen) return;
     const mod = event.metaKey || event.ctrlKey;
-    if (!mod) {
-      if (event.key === 'F2') {
-        const target = event.target;
-        if (
-          target instanceof HTMLElement &&
-          (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-        ) {
-          return;
-        }
+    const key = event.key.toLowerCase();
+    const code = event.code;
+    const target = event.target;
+    const inField =
+      target instanceof HTMLElement &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+    const inEditor =
+      target instanceof HTMLElement && (Boolean(target.closest('.editor-host')) || target.isContentEditable);
+    const altAllowed = !inField || inEditor;
+
+    if (mod && !event.altKey) {
+      if (key === 's' && !event.shiftKey) {
         event.preventDefault();
-        if (renamingName === null) startRename(activeFile);
+        void manualSave();
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void runPreview();
+        return;
+      }
+      if (code === 'KeyP' && event.shiftKey) {
+        event.preventDefault();
+        void openCommandPalette();
+        return;
+      }
+      if (code === 'KeyP' && !event.shiftKey) {
+        event.preventDefault();
+        void openQuickOpen();
+        return;
+      }
+      if (code === 'Comma' && !event.shiftKey) {
+        event.preventDefault();
+        openPanel('set');
+        return;
+      }
+      if (code === 'KeyB' && !event.shiftKey) {
+        event.preventDefault();
+        toggleLastPanel();
+        return;
+      }
+      if (event.shiftKey && code === 'KeyM') {
+        event.preventDefault();
+        openPanel('meta');
+        return;
+      }
+      if (event.shiftKey && code === 'KeyL') {
+        event.preventDefault();
+        openPanel('lib');
+        return;
+      }
+      if (event.shiftKey && code === 'KeyE') {
+        event.preventDefault();
+        openPanel('files');
+        return;
       }
       return;
     }
-    const key = event.key.toLowerCase();
-    if (key === 's') {
+
+    if (event.key === 'F1') {
       event.preventDefault();
-      void manualSave();
-    } else if (event.key === 'Enter') {
+      void openCommandPalette();
+      return;
+    }
+    if (event.key === 'F2') {
+      if (inField) return;
       event.preventDefault();
-      void runPreview();
+      if (renamingName === null) startRename(activeFile);
+      return;
+    }
+
+    if (event.altKey && !mod && !event.shiftKey && altAllowed) {
+      if (code === 'BracketLeft') {
+        event.preventDefault();
+        cycleTab(-1);
+      } else if (code === 'BracketRight') {
+        event.preventDefault();
+        cycleTab(1);
+      } else if (code === 'Digit1') {
+        event.preventDefault();
+        setMode('code');
+      } else if (code === 'Digit2') {
+        event.preventDefault();
+        setMode('split');
+      } else if (code === 'Digit3') {
+        event.preventDefault();
+        setMode('full');
+      }
     }
   }
 
@@ -1316,6 +1682,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       return true;
     },
     destroy(): void {
+      quickPick.close();
       window.removeEventListener('keydown', onGlobalKeyDown);
       window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('dragover', onWindowDragOver);
