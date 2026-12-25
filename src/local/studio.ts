@@ -378,6 +378,9 @@ export async function createStudio(sketchId: string): Promise<View> {
     title: 'Title — saved on blur or Cmd/Ctrl+S',
   });
   titleInput.value = meta.title;
+  const titleDirtyMark = el('span', { class: 'title-dirty', 'aria-hidden': 'true' }, '*');
+  const titleMeasure = el('span', { class: 'title-measure', 'aria-hidden': 'true' });
+  const titleBox = el('div', { class: 'title-field' }, titleInput, titleDirtyMark, titleMeasure);
 
 
   const panelNames: LocalPanel[] = ['meta', 'lib', 'files', 'set'];
@@ -677,7 +680,7 @@ export async function createStudio(sketchId: string): Promise<View> {
         { class: 'h-btn icon-btn', href: '#/', title: 'Back to gallery', 'aria-label': 'Back to gallery' },
         icon('back', 18),
       ),
-      titleInput,
+      titleBox,
     ),
     el(
       'div',
@@ -726,7 +729,19 @@ export async function createStudio(sketchId: string): Promise<View> {
     return metaCore(meta) !== metaCore(savedMeta);
   }
 
-  function updateStatus(): void {}
+  function fitTitleWidth(): void {
+    titleMeasure.textContent = titleInput.value || ' ';
+    const width = titleMeasure.getBoundingClientRect().width;
+    titleInput.style.width = `${Math.min(320, Math.max(80, Math.ceil(width) + 13))}px`;
+  }
+
+  /** Show `*` on the header title while there are unsaved changes. */
+  function updateStatus(): void {
+    const unsaved = !deleted && (filesDirty() || metaDirty() || statusSaving);
+    titleBox.classList.toggle('is-dirty', unsaved);
+    titleInput.setAttribute('aria-label', unsaved ? 'Sketch title (unsaved changes)' : 'Sketch title');
+    fitTitleWidth();
+  }
 
   function updateCursor(): void {}
 
@@ -1186,6 +1201,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   titleInput.addEventListener('blur', () => {
     meta.title = titleInput.value.trim() || 'untitled';
     titleInput.value = meta.title;
+    updateStatus();
     void saveMetaNow();
   });
   titleInput.addEventListener('keydown', (event) => {
@@ -1290,6 +1306,8 @@ export async function createStudio(sketchId: string): Promise<View> {
     titleField.addEventListener('blur', () => {
       meta.title = titleField.value.trim() || 'untitled';
       titleField.value = meta.title;
+      if (titleInput.value !== meta.title) titleInput.value = meta.title;
+      updateStatus();
       void saveMetaNow();
     });
     titleField.addEventListener('keydown', (event) => {
@@ -2500,6 +2518,9 @@ export async function createStudio(sketchId: string): Promise<View> {
   view = new EditorView({ state: getState(activeFile), parent: editorHost });
   renderTabs();
   updateCursor();
+  updateStatus();
+  // Jost Variable can finish loading after first paint; re-measure once ready.
+  void document.fonts?.ready.then(() => fitTitleWidth());
 
   return {
     el: rootEl,
