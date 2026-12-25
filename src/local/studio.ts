@@ -401,7 +401,35 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   const tabbar = el('div', { class: 'tabbar', role: 'tablist', 'aria-label': 'Files' });
   const editorHost = el('div', { class: 'editor-host' });
-  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost);
+  const consoleList = el('div', {
+    class: 'console-list',
+    role: 'log',
+    'aria-live': 'polite',
+    'aria-label': 'Console output',
+  });
+  consoleList.append(el('div', { class: 'console-empty' }, 'NO OUTPUT'));
+  const consolePanel = el(
+    'section',
+    { class: 'editor-console', 'aria-label': 'Console' },
+    el(
+      'div',
+      { class: 'console-header' },
+      el('span', { class: 'console-title' }, 'CONSOLE'),
+      el(
+        'button',
+        {
+          class: 'console-clear',
+          type: 'button',
+          title: 'Clear console',
+          'aria-label': 'Clear console',
+          onclick: () => clearConsole(),
+        },
+        icon('trash', 13),
+      ),
+    ),
+    consoleList,
+  );
+  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost, consolePanel);
 
   const previewFrame = createSketchFrame(`${meta.title} preview`);
   previewFrame.classList.add('preview-frame');
@@ -422,10 +450,36 @@ export async function createStudio(sketchId: string): Promise<View> {
       thumbnailBusy = false;
     }
   }
+  function clearConsole(): void {
+    consoleList.replaceChildren(el('div', { class: 'console-empty' }, 'NO OUTPUT'));
+  }
+
+  function appendConsole(level: string, rawText: string): void {
+    const text = rawText.length > 8000 ? `${rawText.slice(0, 8000)}...` : rawText;
+    consoleList.querySelector('.console-empty')?.remove();
+    const nearBottom = consoleList.scrollHeight - consoleList.scrollTop - consoleList.clientHeight < 40;
+    consoleList.append(
+      el('div', { class: `console-row console-row-${level}` }, el('span', { class: 'console-text' }, text)),
+    );
+    while (consoleList.childElementCount > 300) consoleList.firstElementChild?.remove();
+    if (nearBottom) consoleList.scrollTop = consoleList.scrollHeight;
+  }
+
   const onFrameMessage = (event: MessageEvent): void => {
     if (event.source !== previewFrame.contentWindow) return;
-    const data = event.data as { type?: unknown } | null;
-    if (data && data.type === '5ketch:capture-shortcut') void captureThumbnail();
+    const data = event.data as { type?: unknown; level?: unknown; text?: unknown } | null;
+    if (!data) return;
+    if (data.type === '5ketch:capture-shortcut') {
+      void captureThumbnail();
+      return;
+    }
+    if (data.type !== '5ketch:console' || typeof data.text !== 'string') return;
+    const level =
+      typeof data.level === 'string' && ['log', 'info', 'warn', 'error', 'debug', 'clear'].includes(data.level)
+        ? data.level
+        : 'log';
+    if (level === 'clear') clearConsole();
+    else appendConsole(level, data.text);
   };
   window.addEventListener('message', onFrameMessage);
   const studioEl = el(
@@ -881,6 +935,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   function reloadPreview(): void {
+    clearConsole();
     previewFrame.src = devPreviewUrl();
   }
 

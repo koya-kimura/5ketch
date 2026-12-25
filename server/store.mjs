@@ -895,5 +895,12 @@ export function buildRuntimePreviewHtml(root, id) {
   const meta = readSketchMeta(root, id);
   const registry = readRegistry(root);
   const libs = runtimeLibs(registry, meta.libraries);
-  return renderRuntimeHtml({ id, title: meta.title, libraries: libs, files: meta.files, thumbnailBridge: true });
+  return renderRuntimeHtml({
+    id,
+    title: meta.title,
+    libraries: libs,
+    files: meta.files,
+    thumbnailBridge: true,
+    consoleBridge: true,
+  });
 }

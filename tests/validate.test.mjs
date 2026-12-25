@@ -191,6 +191,13 @@ test('runtime keeps p5 -> enabled libs -> tabs order and escapes attributes', ()
     files: ['sketch.js', 'helper.js'],
   });
   assert.equal(html.includes('<base href="../../">'), true);
+  assert.equal(html.includes('5ketch:console'), false);
+  assert.equal(
+    renderRuntimeHtml({ id: '2026-12-24-test', title: 'x', libraries: libs, files: ['sketch.js'], consoleBridge: true }).includes(
+      '5ketch:console',
+    ),
+    true,
+  );
   assert.equal(html.includes('<title>&lt;My &quot;Sketch&quot;&gt;</title>'), true);
   assert.equal(html.includes('src="https://example.com/lib.js?a=1&amp;b=2"'), true);
   const order = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);

@@ -79,7 +79,7 @@ for (const meta of metas.filter((item) => item.public)) {
     continue;
   }
   const html = fs.readFileSync(runtimeFile, 'utf8');
-  const scriptSrcs = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) =>
+  const scriptSrcs = [...html.matchAll(/<script src="([^"]+)"[^>]*><\/script>/g)].map((m) =>
     m[1].replace(/&amp;/g, '&'),
   );
   const expectedLibs = runtimeLibs(registry, meta.libraries).map((lib) => lib.src);
@@ -92,6 +92,9 @@ for (const meta of metas.filter((item) => item.public)) {
   }
   if (!html.includes('<base href="../../">')) {
     fail(`runtime for ${meta.id} is missing <base href="../../">`);
+  }
+  if (html.includes('5ketch:console') || html.includes('5ketch:capture-thumbnail')) {
+    fail(`local bridge leaked into public runtime: ${meta.id}`);
   }
   for (const src of scriptSrcs) {
     if (/^https?:\/\//.test(src)) continue;
@@ -163,6 +166,7 @@ const appForbidden = [
   '/api/libs/from-sketch',
   'quick-pick',
   '5ketch:capture-thumbnail',
+  '5ketch:console',
 ];
 for (const file of appSurfaces) {
   if (!fs.existsSync(file)) continue;

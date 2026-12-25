@@ -404,8 +404,9 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     assert.deepEqual(readSketchMeta(fx.root, id).libraries, ['my-class', 'noise']);
 
     const html = buildRuntimePreviewHtml(fx.root, id);
-    const srcs = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+    const srcs = [...html.matchAll(/<script src="([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
     assert.ok(html.includes('<base href="../../">'));
+    assert.ok(html.includes('5ketch:console'));
     assert.deepEqual(srcs, [
       'libs/p5.min.js',
       'libs/My_Class.js',

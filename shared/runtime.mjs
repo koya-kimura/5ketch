@@ -110,27 +110,117 @@ const THUMBNAIL_BRIDGE = `<script>
 })();
 </script>`;
 
+/** Dev-only console bridge: forwards iframe console output/errors to the local studio. */
+const CONSOLE_BRIDGE = `<script>
+(function () {
+  var MAX_TEXT = 4000;
+  function safeString(value) {
+    if (typeof value === 'string') return value;
+    if (value === null) return 'null';
+    if (value === undefined) return 'undefined';
+    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+    if (typeof value === 'symbol') return value.toString();
+    if (typeof value === 'function') return '[Function' + (value.name ? ': ' + value.name : '') + ']';
+    if (value instanceof Error) return value.name + ': ' + value.message;
+    if (typeof Element !== 'undefined' && value instanceof Element) {
+      var id = value.id ? '#' + value.id : '';
+      var cls = typeof value.className === 'string' && value.className.trim()
+        ? '.' + value.className.trim().split(/\\s+/).join('.')
+        : '';
+      return '<' + String(value.tagName).toLowerCase() + id + cls + '>';
+    }
+    try {
+      var seen = [];
+      var out = JSON.stringify(value, function (key, val) {
+        if (typeof val === 'object' && val !== null) {
+          if (seen.indexOf(val) !== -1) return '[Circular]';
+          seen.push(val);
+          if (seen.length > 80) return '[MaxDepth]';
+        }
+        if (typeof val === 'function') return '[Function]';
+        if (typeof val === 'bigint') return val.toString() + 'n';
+        return val;
+      });
+      return out === undefined ? String(value) : out;
+    } catch (error) {
+      try { return String(value); } catch (inner) { return '[Unprintable]'; }
+    }
+  }
+  function format(args) {
+    var parts = [];
+    for (var i = 0; i < args.length; i += 1) parts.push(safeString(args[i]));
+    var text = parts.join(' ');
+    if (text.length > MAX_TEXT) text = text.slice(0, MAX_TEXT) + '...';
+    return text;
+  }
+  function send(level, args) {
+    var text = '';
+    try { text = format(args); } catch (error) { text = '[Unprintable]'; }
+    try { window.parent.postMessage({ type: '5ketch:console', level: level, text: text }, '*'); } catch (error) {}
+  }
+  var methods = ['log', 'info', 'warn', 'error', 'debug'];
+  for (var i = 0; i < methods.length; i += 1) {
+    (function (level) {
+      var original = console[level];
+      console[level] = function () {
+        send(level, arguments);
+        if (typeof original === 'function') return original.apply(console, arguments);
+      };
+    })(methods[i]);
+  }
+  if (typeof console.clear === 'function') {
+    var originalClear = console.clear;
+    console.clear = function () {
+      try { window.parent.postMessage({ type: '5ketch:console', level: 'clear', text: '' }, '*'); } catch (error) {}
+      return originalClear.apply(console, arguments);
+    };
+  }
+  window.addEventListener('error', function (event) {
+    var target = event && event.target;
+    if (target && target !== window && target.tagName) {
+      send('error', ['Failed to load ' + String(target.tagName).toLowerCase() + ': ' + (target.src || target.href || '')]);
+      return;
+    }
+    var message = event && event.message ? event.message : 'Script error';
+    var file = event && event.filename ? String(event.filename).split('/').pop() : '';
+    var where = file ? ' (' + file + ':' + (event.lineno || 0) + ')' : '';
+    send('error', [message + where]);
+  }, true);
+  window.addEventListener('unhandledrejection', function (event) {
+    var reason = event && event.reason !== undefined ? event.reason : 'Unhandled rejection';
+    send('error', ['Unhandled rejection:', reason]);
+  });
+})();
+</script>`;
+
 /**
  * Classic-script runtime: p5 -> enabled libraries -> sketch tabs (in tab order).
  * `base href="../../"` makes the site root the base URL, so sketch code can use
  * shared asset paths like `assets/images/foo.png` in dev and on GitHub Pages.
- * @param {{ id: string, title?: string, libraries: RuntimeLibrary[], files: string[], thumbnailBridge?: boolean }} options
+ * @param {{ id: string, title?: string, libraries: RuntimeLibrary[], files: string[], thumbnailBridge?: boolean, consoleBridge?: boolean }} options
  */
-export function renderRuntimeHtml({ id, title, libraries, files, thumbnailBridge = false }) {
+export function renderRuntimeHtml({ id, title, libraries, files, thumbnailBridge = false, consoleBridge = false }) {
+  // CORS-enabled scripts let the dev console bridge see real uncaught error messages
+  // (sandboxed iframes otherwise report opaque-origin scripts as "Script error.").
+  const cors = consoleBridge ? ' crossorigin="anonymous"' : '';
   const libTags = libraries
-    .map((lib) => `  <script src="${escapeHtml(lib.src)}"></script>`)
+    .map((lib) => {
+      const attr = /^https?:\/\//.test(lib.src) ? '' : cors;
+      return `  <script src="${escapeHtml(lib.src)}"${attr}></script>`;
+    })
     .join('\n');
   const fileTags = files
-    .map((file) => `  <script src="sketches/${escapeHtml(id)}/${escapeHtml(file)}"></script>`)
+    .map((file) => `  <script src="sketches/${escapeHtml(id)}/${escapeHtml(file)}"${cors}></script>`)
     .join('\n');
   const bridgeTag = thumbnailBridge ? `\n${THUMBNAIL_BRIDGE}` : '';
+  const consoleTag = consoleBridge ? `\n${CONSOLE_BRIDGE}` : '';
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <base href="../../">
-<title>${escapeHtml(title || 'sketch')}</title>
+<title>${escapeHtml(title || 'sketch')}</title>${consoleTag}
 <style>
 html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000; }
 canvas { display: block; }
