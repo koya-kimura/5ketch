@@ -88,7 +88,7 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 ## UI / デザイン規約
 
 - 余白（レイアウトの gap）・角丸・影は使わない。区切りは 1px の罫線。ラベルは短い英字 / 記号中心。Jost Variable（`@fontsource-variable/jost`）をアプリ全体のフォントにし、和文はシステムフォントへフォールバックする。
-- 色は必ず CSS 変数（`--bg --surface --border --text --muted --accent --accent-text --syn-kw --syn-fn --syn-str --syn-num --syn-com`）。新しい色をハードコードしない。iframe 内のスケッチ背景 `#000` は例外。
+- 色は必ず CSS 変数（`--bg --surface --border --text --muted --accent --accent-text --signal --signal-text --syn-kw --syn-fn --syn-str --syn-num --syn-com`）。新しい色をハードコードしない。iframe 内のスケッチ背景 `#000` は例外。`--signal: #0f0` / `--signal-text: #000` はギャラリーとエディタ共通の固定シグナル色（テーマの `--accent` とは別、`THEME_TOKENS` には入れない）。
 - テーマ既定値は `src/app/theme.ts` の `THEME_TOKENS` と `base.css` の `:root` の両方を同期。既定は **白地 `#ffffff`・黒文字・緑アクセント `#15803d`**。保存キーは `5ketch.theme.v2`（`localStorage`、ブラウザごと）。旧 `v1` のダークテーマは読み込まない。
 - UI テキストは日本語にしない（プロトタイプ同様の短い英字）。ドキュメントは日本語。操作類は `src/app/icons.ts` の SVG アイコン中心（設定・パネル・再生・表示モード・閉じる `×` は他より少し大きく 15〜20px）。
 - **ギャラリーの初期画面は Boids 円形シーン**（静的グリッド画面なし・落下モーションなし）。`gallery.ts` はマウント時に自動で `startBoids()` し、全作品 + ローカルの NEW ボール5個を Boids ボディとして動かし続ける。`Space` のたびに現在の `SIZE` のまま新しいランダムな位置・速度で再シードする。重力・床・左右の壁・硬い円衝突・線分コリジョンはない。
@@ -104,7 +104,8 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 - **静的サムネイルのみ**: ギャラリーは `<img class="grid-thumb" loading="lazy">` だけを表示し、ライブ iframe / IntersectionObserver を置かない。Boids で動いていても pointerdown で即座に作品 / NEW ボールを開く（キーボードは Enter / Space）。rAF は Boids の間は動き続け、破棄で停止する。
 - ショートカット（コマンドパレット `Mod+Shift+P`/F1、クイックオープン `Mod+P`、タブ移動、表示モード、行操作など）は `src/local/quick-pick.ts` / `shortcuts.ts` / `studio.ts` のみ。一覧はローカル SETTINGS に表示し、公開 SETTINGS はテーマのみ。
 - スタジオ・ビューアのヘッダーは高さ 40px 固定、ドロワーは右 280px 固定（ギャラリーではヘッダーがないので `drawer-full` で top 0）、トーストは右下。公開ヘッダーに編集系ボタン（META/LIB/FILES/EDIT 等）を出さない。
-- CodeMirror のテーマは `src/local/studio.ts`（`dark: false`）。色は CSS 変数参照で定義する。
+- **エディタのデザインはギャラリー調に統一**: `base.css` のヘッダー／ドロワー／コードパネルは白地＋黒罫線、選択・アクティブは `background: var(--signal); color: var(--signal-text)`、ホバー／フォーカスは `2-4px` の `var(--signal)` アウトライン。`studio.css` のタブ・ステータス・ライブラリ／メタ／ドロワーも同じ規則。`editor-pane` には `.studio-watermark`（`5ketch`、opacity 0.07）を敷き、コマンドパレットの `.quick-pick-backdrop::before` に大きな `5ketch` を置く。プレビュー (`preview-pane` / `viewer-view`) は作品表示のため黒背景を維持する。
+- CodeMirror のテーマは `src/local/studio.ts`（`dark: false`）。背景は透明にしてエディタのウォーターマークを見せ、カーソル／アクティブ行番号／選択範囲／括弧マッチを `--text` / `--signal` で定義する。色は CSS 変数参照で定義する。
 
 ## ブランチ / 複数 PC
 

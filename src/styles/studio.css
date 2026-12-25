@@ -14,7 +14,9 @@
 
 .title-input:focus {
   background: var(--bg);
-  color: var(--accent);
+  color: var(--text);
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
 }
 
 .studio-view {
@@ -26,13 +28,35 @@
 }
 
 .editor-pane {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 50%;
   min-width: 0;
   height: 100%;
   background: var(--bg);
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--text);
+  overflow: hidden;
+}
+
+.studio-watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  font-family: 'Jost Variable', 'Jost', 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  font-size: clamp(72px, 13vw, 210px);
+  font-weight: 500;
+  line-height: 0.8;
+  letter-spacing: -0.055em;
+  white-space: nowrap;
+  opacity: 0.07;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .preview-pane {
@@ -80,7 +104,7 @@
     width: 100%;
     height: 50%;
     border-right: none;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--text);
   }
 
   .preview-pane {
@@ -95,12 +119,14 @@
 
 /* ---------- Tabs ---------- */
 .tabbar {
+  position: relative;
+  z-index: 1;
   height: 32px;
   flex-shrink: 0;
   display: flex;
   align-items: stretch;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  border-bottom: 1px solid var(--text);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -117,7 +143,7 @@
   height: 100%;
   padding-left: 10px;
   border-right: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--bg);
   color: var(--muted);
   white-space: nowrap;
   cursor: pointer;
@@ -127,11 +153,15 @@
 .file-tab:hover {
   background: var(--bg);
   color: var(--text);
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
 }
 
-.file-tab.active {
-  background: var(--accent);
-  color: var(--accent-text);
+.file-tab.active,
+.file-tab.active:hover {
+  background: var(--signal);
+  color: var(--signal-text);
+  outline: none;
   font-weight: 700;
 }
 
@@ -191,8 +221,8 @@
 }
 
 .tab-add-btn:hover {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--signal);
+  color: var(--signal-text);
 }
 
 .tab-rename {
@@ -201,17 +231,20 @@
   padding: 0 8px;
   border-right: 1px solid var(--border);
   background: var(--bg);
-  color: var(--accent);
+  color: var(--text);
   font-weight: 600;
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
 }
 
 /* ---------- CodeMirror host ---------- */
 .editor-host {
   position: relative;
+  z-index: 1;
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg);
+  background: transparent;
 }
 
 .editor-host .cm-editor {
@@ -224,14 +257,16 @@
 
 /* ---------- Status bar ---------- */
 .editor-status {
+  position: relative;
+  z-index: 1;
   height: 24px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 10px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+  border-top: 1px solid var(--text);
+  background: var(--bg);
   color: var(--muted);
   font-size: 11px;
 }
@@ -252,13 +287,21 @@
 }
 
 .status-state:hover {
-  color: var(--text);
+  background: var(--signal);
+  color: var(--signal-text);
 }
 
 .status-state.dirty,
-.status-state.saving,
-.status-state.error {
-  color: var(--accent);
+.status-state.saving {
+  background: var(--signal);
+  color: var(--signal-text);
+  font-weight: 700;
+}
+
+.status-state.error,
+.status-state.error:hover {
+  background: var(--text);
+  color: var(--signal);
   font-weight: 700;
 }
 
@@ -288,7 +331,9 @@
 }
 
 .drawer-input:focus {
-  color: var(--accent);
+  color: var(--text);
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
 }
 
 .drawer-action-btn {
@@ -298,7 +343,7 @@
   flex-shrink: 0;
   height: 34px;
   padding: 0 12px;
-  background: var(--surface);
+  background: var(--bg);
   color: var(--text);
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -307,8 +352,8 @@
 }
 
 .drawer-action-btn:hover {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--signal);
+  color: var(--signal-text);
 }
 
 .drawer-action-btn.full {
@@ -320,7 +365,8 @@
 }
 
 .drawer-action-btn.full:hover {
-  background: var(--accent);
+  background: var(--signal);
+  color: var(--signal-text);
 }
 
 /* ---------- Library rows + toggles ---------- */
@@ -347,7 +393,8 @@
 }
 
 .lib-row-name.on {
-  color: var(--accent);
+  color: var(--text);
+  font-weight: 700;
 }
 
 .lib-row-name.off {
@@ -359,8 +406,11 @@
   align-items: center;
   flex-shrink: 0;
   padding: 0 10px;
-  color: var(--accent);
+  border-left: 1px solid var(--border);
+  background: var(--signal);
+  color: var(--signal-text);
   font-size: 10px;
+  font-weight: 700;
   letter-spacing: 0.08em;
 }
 
@@ -376,8 +426,8 @@
 }
 
 .lib-row-btn:hover {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--signal);
+  color: var(--signal-text);
 }
 
 .toggle-btn {
@@ -389,7 +439,7 @@
   align-items: center;
   margin: 0 10px;
   padding: 2px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--text);
   background: var(--bg);
   position: relative;
   cursor: pointer;
@@ -404,12 +454,13 @@
 }
 
 .toggle-btn.on {
-  border-color: var(--accent);
+  border-color: var(--text);
+  background: var(--signal);
 }
 
 .toggle-btn.on::after {
   transform: translateX(22px);
-  background: var(--accent);
+  background: var(--signal-text);
 }
 
 .toggle-btn:disabled {
@@ -445,7 +496,9 @@
 
 .meta-input:focus,
 .meta-select:focus {
-  border-color: var(--accent);
+  border-color: var(--text);
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
 }
 
 .meta-select {
@@ -461,7 +514,7 @@
 }
 
 .meta-select option {
-  background: var(--surface);
+  background: var(--bg);
   color: var(--text);
 }
 
@@ -476,7 +529,8 @@
 }
 
 .meta-id:hover {
-  color: var(--accent);
+  background: var(--signal);
+  color: var(--signal-text);
 }
 
 .danger-btn {
@@ -490,8 +544,8 @@
 }
 
 .danger-btn:hover {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--text);
+  color: var(--signal);
 }
 
 /* ---------- Assets ---------- */
@@ -512,9 +566,11 @@
 
 .dropzone:hover,
 .dropzone.dragover {
-  background: var(--surface);
-  border-bottom-color: var(--accent);
-  color: var(--accent);
+  background: var(--bg);
+  border-bottom-color: var(--text);
+  color: var(--text);
+  outline: 3px solid var(--signal);
+  outline-offset: -3px;
 }
 
 .asset-row {
@@ -549,8 +605,8 @@
 
 .asset-copy:hover,
 .asset-del:hover {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--signal);
+  color: var(--signal-text);
 }
 
 .empty-row {
@@ -616,7 +672,7 @@
 .lib-row-btn:hover .ico,
 .asset-copy:hover .ico,
 .asset-del:hover .ico {
-  color: var(--accent-text);
+  color: var(--signal-text);
 }
 
 /* ---------- Settings: shortcut reference ---------- */
@@ -634,8 +690,9 @@
 }
 
 .shortcut-group-title {
-  padding: 8px 12px 4px;
-  color: var(--accent);
+  padding: 8px 12px 4px 9px;
+  border-left: 3px solid var(--signal);
+  color: var(--text);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -689,15 +746,38 @@
   align-items: flex-start;
   justify-content: center;
   padding: 12vh 16px 16px;
-  background: color-mix(in srgb, var(--text) 18%, transparent);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.quick-pick-backdrop::before {
+  content: '5ketch';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  font-family: 'Jost Variable', 'Jost', 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  font-size: clamp(84px, 21vw, 320px);
+  font-weight: 500;
+  line-height: 0.8;
+  letter-spacing: -0.055em;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .quick-pick-panel {
+  position: relative;
+  z-index: 1;
   width: min(600px, 100%);
   max-height: 72vh;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--text);
+  border: 4px solid var(--signal);
   background: var(--bg);
   color: var(--text);
 }
@@ -715,14 +795,14 @@
 .quick-pick-input-row .ico {
   width: 17px;
   height: 17px;
-  color: var(--accent);
+  color: var(--text);
 }
 
 .quick-pick-input {
   flex: 1;
   min-width: 0;
   height: 100%;
-  font-size: 14px;
+  font-size: 18px;
   font-weight: 500;
   letter-spacing: 0.02em;
 }
@@ -751,8 +831,8 @@
 }
 
 .quick-pick-item.active {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--signal);
+  color: var(--signal-text);
 }
 
 .quick-pick-label {
@@ -797,7 +877,7 @@
 
 /* Gallery tile play + new tile have no hover-only affordances. */
 .grid-card:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--signal);
   outline-offset: -3px;
 }
 

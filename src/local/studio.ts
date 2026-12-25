@@ -60,7 +60,7 @@ const editorTheme = EditorView.theme(
     '&': {
       height: '100%',
       color: 'var(--text)',
-      backgroundColor: 'var(--bg)',
+      backgroundColor: 'transparent',
       fontSize: '12px',
     },
     '.cm-scroller': {
@@ -70,13 +70,13 @@ const editorTheme = EditorView.theme(
     },
     '.cm-content': {
       padding: '12px 0',
-      caretColor: 'var(--accent)',
+      caretColor: 'var(--text)',
     },
     '.cm-line': {
       padding: '0 12px',
     },
     '.cm-gutters': {
-      backgroundColor: 'var(--surface)',
+      backgroundColor: 'transparent',
       color: 'var(--muted)',
       border: 'none',
       borderRight: '1px solid var(--border)',
@@ -91,26 +91,26 @@ const editorTheme = EditorView.theme(
       cursor: 'pointer',
     },
     '.cm-activeLine': {
-      backgroundColor: 'color-mix(in srgb, var(--text) 5%, transparent)',
+      backgroundColor: 'color-mix(in srgb, var(--signal) 12%, transparent)',
     },
     '.cm-activeLineGutter': {
-      backgroundColor: 'var(--surface)',
-      color: 'var(--accent)',
+      backgroundColor: 'var(--signal)',
+      color: 'var(--signal-text)',
     },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-      backgroundColor: 'color-mix(in srgb, var(--accent) 28%, transparent)',
+      backgroundColor: 'color-mix(in srgb, var(--signal) 40%, transparent)',
     },
     '.cm-cursor, .cm-dropCursor': {
-      borderLeftColor: 'var(--accent)',
+      borderLeftColor: 'var(--text)',
     },
     '.cm-matchingBracket': {
-      backgroundColor: 'color-mix(in srgb, var(--accent) 25%, transparent)',
-      outline: '1px solid var(--border)',
+      backgroundColor: 'color-mix(in srgb, var(--signal) 30%, transparent)',
+      outline: '1px solid var(--text)',
     },
     '.cm-foldPlaceholder': {
-      backgroundColor: 'var(--surface)',
-      border: '1px solid var(--border)',
-      color: 'var(--muted)',
+      backgroundColor: 'var(--bg)',
+      border: '1px solid var(--text)',
+      color: 'var(--text)',
       padding: '0 6px',
     },
   },
@@ -333,7 +333,8 @@ export async function createStudio(sketchId: string): Promise<View> {
   });
   const statusPos = el('span', { class: 'status-pos' }, 'LN 1 / COL 1');
   const statusBar = el('div', { class: 'editor-status' }, statusFile, statusState, statusPos);
-  const editorPane = el('div', { class: 'editor-pane' }, tabbar, editorHost, statusBar);
+  const watermark = el('div', { class: 'studio-watermark', 'aria-hidden': 'true' }, '5ketch');
+  const editorPane = el('div', { class: 'editor-pane' }, watermark, tabbar, editorHost, statusBar);
 
   const previewFrame = createSketchFrame(`${meta.title} preview`);
   previewFrame.classList.add('preview-frame');
