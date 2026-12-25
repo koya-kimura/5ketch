@@ -643,7 +643,7 @@ a:focus-visible,
   background: transparent;
   color: var(--muted);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 13.2px;
   line-height: 1.6;
   text-align: right;
   white-space: pre;
@@ -656,7 +656,7 @@ a:focus-visible,
   padding: 12px;
   color: var(--text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 13.2px;
   line-height: 1.6;
   white-space: pre;
   tab-size: 2;
