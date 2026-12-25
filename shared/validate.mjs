@@ -377,6 +377,24 @@ export function localLibFileName(src) {
 }
 
 /**
+ * Find a registered library by its local file basename or display name (case-insensitive).
+ * @param {LibraryEntry[]} libraries
+ * @param {string} fileName
+ * @returns {LibraryEntry | null}
+ */
+export function findLibraryByFileName(libraries, fileName) {
+  const target = typeof fileName === 'string' ? fileName.toLowerCase() : '';
+  if (!target || !Array.isArray(libraries)) return null;
+  for (const entry of libraries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const srcName = localLibFileName(entry.src);
+    if (srcName && srcName.toLowerCase() === target) return entry;
+    if (typeof entry.name === 'string' && entry.name.toLowerCase() === target) return entry;
+  }
+  return null;
+}
+
+/**
  * @param {unknown} raw
  * @returns {{ libraries: LibraryEntry[] }}
  */

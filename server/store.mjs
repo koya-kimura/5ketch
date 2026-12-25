@@ -5,6 +5,7 @@ import { localLibrarySources, manifestEntry, renderRuntimeHtml, runtimeLibs, sor
 import {
   ASSET_DEPTH_MAX,
   INITIAL_LIB_VERSION,
+  findLibraryByFileName,
   bumpLibPatchVersion,
   isAllowedAssetName,
   isAssetDirName,
@@ -772,11 +773,12 @@ export function addLocalLibrary(root, originalName, buffer) {
   const fileName = sanitizeLibFileName(originalName);
   if (!isLibFileName(fileName)) throw new StoreError(400, 'BAD_FILE_NAME', 'Invalid library file name');
   const registry = readRegistry(root);
-  const existing = registry.libraries.find((entry) => entry.src === `libs/${fileName}`) || null;
+  const existing = findLibraryByFileName(registry.libraries, fileName);
   if (fileName === 'p5.js' || (existing && existing.builtin)) {
     throw new StoreError(409, 'RESERVED_NAME', 'Built-in library files cannot be overwritten');
   }
-  const target = resolveInside(root, 'libs', fileName);
+  const targetFileName = (existing && localLibFileName(existing.src)) || fileName;
+  const target = resolveInside(root, 'libs', targetFileName);
   if (existing) {
     let current = null;
     try {

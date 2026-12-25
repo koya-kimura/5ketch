@@ -382,6 +382,16 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     const { meta } = createSketch(fx.root, { title: 'Libs', date: new Date(2026, 11, 24) });
     const id = meta.id;
 
+    // Case-insensitive basename / display-name matching updates the existing seeded easing library.
+    const easingUpdated = addLocalLibrary(fx.root, 'Easing.js', Buffer.from('const Easing = { v: 2 };\n'));
+    assert.equal(easingUpdated.updated, true);
+    assert.equal(easingUpdated.changed, true);
+    assert.equal(easingUpdated.entry.id, 'easing');
+    assert.equal(easingUpdated.entry.src, 'libs/easing.js');
+    assert.equal(easingUpdated.entry.version, '1.0.1');
+    assert.equal(readRegistry(fx.root).libraries.filter((l) => l.id === 'easing').length, 1);
+    assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'easing.js'), 'utf8'), 'const Easing = { v: 2 };\n');
+
     const local = addLocalLibrary(fx.root, 'My Class.js', Buffer.from('class MyClass {}\n'));
     assert.equal(local.updated, false);
     assert.equal(local.changed, true);

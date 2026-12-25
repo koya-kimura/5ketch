@@ -25,6 +25,7 @@ import {
   makeSketchId,
   normalizeMeta,
   normalizeRegistry,
+  findLibraryByFileName,
   libraryNameFromUrl,
 } from '../shared/validate.mjs';
 import { localLibrarySources, runtimeLibs, renderRuntimeHtml } from '../shared/runtime.mjs';
@@ -188,6 +189,9 @@ test('normalizeRegistry keeps p5 first/builtin and validates entries', () => {
   assert.equal(registry.libraries[1].version, '1.2.3');
   assert.equal(registry.libraries[2].version, '2.0.0');
   assert.equal(libraryNameFromUrl('https://cdn.example.com/a/b/p5.sound.min.js?x=1'), 'p5.sound.min.js');
+  assert.equal(findLibraryByFileName(registry.libraries, 'EASING.JS')?.id, 'easing');
+  assert.equal(findLibraryByFileName(registry.libraries, 'Remote')?.id, 'remote');
+  assert.equal(findLibraryByFileName(registry.libraries, 'missing.js'), null);
 });
 
 test('runtime keeps p5 -> enabled libs -> tabs order and escapes attributes', () => {

@@ -45,6 +45,7 @@ import { LICENSES } from '../../shared/licenses.mjs';
 import {
   assetBaseName,
   assetParent,
+  findLibraryByFileName,
   isCodeFileName,
   isLibVersion,
   normalizeLibVersion,
@@ -712,7 +713,7 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   function openTabContextMenu(fileName: string, x: number, y: number, tab: HTMLElement): void {
     const libFileName = sanitizeLibFileName(fileName);
-    const existing = registry.find((entry) => entry.src === `libs/${libFileName}`);
+    const existing = findLibraryByFileName(registry, libFileName);
     const items: AssetMenuItemDef[] = [];
     if (!existing?.builtin) {
       items.push({
