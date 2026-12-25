@@ -72,28 +72,12 @@ a {
 }
 
 .ico {
+  display: inline-block;
   flex-shrink: 0;
   width: var(--ico-size, 1em);
   height: var(--ico-size, 1em);
   vertical-align: middle;
   pointer-events: none;
-}
-
-span.ico {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--ico-size, 1em);
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0;
-  text-indent: 0;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-svg.ico {
-  display: inline-block;
 }
 
 [hidden],

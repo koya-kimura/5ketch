@@ -3,7 +3,6 @@ import type {
   LibraryEntry,
   Registry,
   SketchDetail,
-  SketchFileGroup,
   SketchMeta,
 } from '../app/types';
 
@@ -148,10 +147,6 @@ export const api = {
     return request<{ registry: Registry; entry: LibraryEntry }>('POST', '/api/libs/remote', {
       json: { url },
     });
-  },
-
-  listSketchFiles(): Promise<{ sketches: SketchFileGroup[] }> {
-    return request<{ sketches: SketchFileGroup[] }>('GET', '/api/sketch-files');
   },
 
   addLibraryFromSketch(

@@ -168,30 +168,6 @@ export function listSketchIds(root) {
   return ids.sort();
 }
 
-/**
- * Every code file across all sketches (for the local "add library from sketch" picker).
- * @param {string} root
- */
-export function listSketchFiles(root) {
-  const groups = [];
-  for (const id of listSketchIds(root)) {
-    let meta;
-    try {
-      meta = readSketchMeta(root, id);
-    } catch {
-      continue;
-    }
-    groups.push({
-      id: meta.id,
-      title: meta.title,
-      createdAt: meta.createdAt,
-      files: [...meta.files],
-    });
-  }
-  groups.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
-  return groups.map(({ id, title, files }) => ({ id, title, files }));
-}
-
 /** @param {string} root @param {string} id */
 function writeSketchMeta(root, meta) {
   const metaFile = resolveInside(root, 'sketches', meta.id, 'sketch.json');

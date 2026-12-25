@@ -143,8 +143,6 @@ const appForbidden = [
   'createSketch',
   'uploadAsset',
   'addLibraryFromSketch',
-  'listSketchFiles',
-  '/api/sketch-files',
   '/api/libs/from-sketch',
   'quick-pick',
   '5ketch:capture-thumbnail',

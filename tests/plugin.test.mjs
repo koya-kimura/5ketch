@@ -229,14 +229,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     });
     assert.equal(badSave.status, 400);
 
-    // sketch-files picker + add library from a sketch's saved .js file
-    const filesRes = await fetch(`${base}/api/sketch-files`, { headers: localHeaders });
-    assert.equal(filesRes.status, 200);
-    const filesList = await filesRes.json();
-    const newFiles = filesList.sketches.find((s) => s.id === newId);
-    assert.deepEqual(newFiles.files, ['artist.js']);
-    assert.equal((await fetch(`${base}/api/sketch-files`)).status, 403);
-
+    // add library from a sketch's saved .js file
     const fromSketch = await fetch(`${base}/api/libs/from-sketch`, {
       method: 'POST',
       headers: { ...localHeaders, 'content-type': 'application/json' },

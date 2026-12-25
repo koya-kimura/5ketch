@@ -18,7 +18,6 @@ import {
   getSketchDetail,
   hasSketchThumbnail,
   listAssets,
-  listSketchFiles,
   listSketchIds,
   readRegistry,
   readSketchMeta,
@@ -274,23 +273,13 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
   }
 });
 
-test('sketch files list + add library from a sketch JS file', () => {
+test('add library from a sketch JS file', () => {
   const fx = makeFixture();
   try {
     const source = createSketch(fx.root, { title: 'Lib Source', date: new Date(2026, 11, 23) });
     const sourceId = source.meta.id;
     createSketchFile(fx.root, sourceId, { name: 'helpers.js', content: 'class Helpers { v = 1; }\n' });
     const other = createSketch(fx.root, { title: 'Other Work', date: new Date(2026, 11, 24) });
-
-    const groups = listSketchFiles(fx.root);
-    assert.deepEqual(
-      groups.map((g) => [g.id, g.files]),
-      [
-        [other.meta.id, ['sketch.js']],
-        [sourceId, ['sketch.js', 'helpers.js']],
-      ],
-    );
-    assert.equal(groups[1].title, 'Lib Source');
 
     const added = addLibraryFromSketch(fx.root, sourceId, 'helpers.js');
     assert.equal(added.updated, false);

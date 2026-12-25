@@ -5,7 +5,7 @@
 
 | モード | 起動 / 入口 | できること |
 |---|---|---|
-| ローカル制作モード | `npm run dev` → <http://localhost:5173> | ブラウザでコード編集・保存、複数タブ、アセット/JS アップロード、ライブラリ登録・ON/OFF（sketch の JS ファイルからも登録可）、メタデータ編集、作品の作成・削除、VS Code 風ショートカット、サムネイル撮影（`npm run thumbnails` / `Cmd/Ctrl+Alt+T`） |
+| ローカル制作モード | `npm run dev` → <http://localhost:5173> | ブラウザでコード編集・保存、複数タブ、アセット/JS アップロード、ライブラリ登録・ON/OFF（現在の作品の JS ファイルからチェックボックスで登録可）、メタデータ編集、作品の作成・削除、VS Code 風ショートカット、サムネイル撮影（`npm run thumbnails` / `Cmd/Ctrl+Alt+T`） |
 | Web公開モード（静的） | `npm run build` → `dist/` を GitHub Pages へ | `public: true` の作品だけを静的サムネイルのギャラリーに掲載。作品を開くと再生、ライセンス表示、`showCode: true` の作品のみ読み取り専用コード閲覧 |
 
 `public: false` の下書きやエディタ・ローカル API は、公開ビルドに一切含まれません（`verify-dist` が検査）。
@@ -31,7 +31,7 @@
   - ギャラリー内で「緑」としている箇所（ドラフト枠・NEW ボール・パラメータ選択・`5ketch` ホバー）はすべて **`#0f0`** です（`--accent` とは別の固定色）。
 - **Boids の計算**（`src/app/gallery-boids.ts`）: 提供された HLSL の式を 2D に移植しています。`SEP_RADIUS` 内の近傍から反発方向を平均して `SEP_WEIGHT`、`ALIGN_RADIUS` 内の平均速度へ `ALIGN_WEIGHT`、`COHESION_RADIUS` 内の平均位置へ `COHESION_WEIGHT` を掛けて合成します。各ステアリングは `目標速度 (MAX_SPEED) - 現在速度` を `MAX_FORCE` でクランプし、速度は `MAX_SPEED` 以下に制限します。
 - **境界（内向きの力）**: 円は画面外へも出られます。境界の範囲は画面端を 1.0 とした拡大率で、既定の `BOUNDARY_RADIUS = 1.12` は画面外に少し（12%）の余白を含む範囲です。その範囲の内側では境界力は 0、外側へ出た円だけ中心方向へ `MAX_SPEED` で戻るよう `MAX_FORCE` でクランプした加速度を `BOUNDARY_WEIGHT` 倍して加えます。`BOUNDARY_RADIUS` を小さくすると早めに、大きくするとより遠くまで画面外へ出られます。
-- 操作アイコンは、パネル切替の **情 / 庫 / 資 / 設** のみ1文字漢字のフォントグリフ、それ以外（戻る・閉じる・追加・再生・検索・編集・削除など）は SVG アイコンです。
+- 操作アイコンはすべて SVG アイコンです（戻る・閉じる・追加・再生・検索・編集・削除・パネル切替など）。
 
 ## 必要環境
 
@@ -87,7 +87,7 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 
 ### エディタ
 
-- ヘッダーは戻る矢印＋タイトルと、右側のパネル切替（情 / 庫 / 資 / 設）＋ライセンス表示のみです。再生ボタンと表示モードボタンは置かず、**ショートカットとコマンドパレットに任せます**。ステータスバー・プレビューHUDはありません。
+- ヘッダーは戻る矢印＋タイトルと、右側のパネル切替アイコン（META / LIBRARY / FILES / SETTINGS）＋ライセンス表示のみです。再生ボタンと表示モードボタンは置かず、**ショートカットとコマンドパレットに任せます**。ステータスバー・プレビューHUDはありません。
 - **見た目はギャラリーと同じトーン**（白地・Jost・固定シグナル `#0f0`）。囲いや罫線は最小限にし、残す境界は右ドロワー / 読み取り専用コードパネルの左 1px 線だけです。選択中のタブ（アクティブタブ）は `#0f0` 背景＋黒文字、それ以外のホバー・フォーカス・入力フォーカス・コードのアクティブ行は **グレー系** です。コード背景にもコマンドパレット背景にも `5ketch` は置きません。ライブラリの ON/OFF は `ON` / `OFF` の文字表示です。プレビュー領域は作品表示のため黒のままです。
 - **タブ**: 複数の `.js` ファイルを上部タブで切替。`+` アイコンで追加、タブをダブルクリック（または `F2`）でインラインリネーム、`×` アイコンで削除（最後の 1 ファイルは削除不可）。
 - **保存**: `Cmd/Ctrl + S`（またはコマンドパレットの Save）。未保存のままプレビュー実行や画面移動をしようとすると自動保存されます。
@@ -120,11 +120,11 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 ### 右ドロワー
 
 - **META**: タイトル、作成日、タグ（カンマ区切り）、ライセンス（変更はここだけ）、`PUBLIC`、`CODE VIEW`、ID コピー、`CAPTURE THUMBNAIL`（現在のプレビューフレームをサムネイル保存）、作品削除。変更はフォーカスが外れたタイミングで即保存されます。
-- **LIB**: ライブラリの `ON` / `OFF` 表示（文字をクリックで切替）。
-  - `+ .JS`（アップロードアイコン付き）: ローカルの `.js` を `libs/` に登録。
-  - `FROM SKETCH`: 登録済みの全作品の保存済みコードファイルから選んでライブラリ登録（現在の作品に未保存変更があれば先に保存）。同じファイル名のライブラリは内容を更新します。コマンドパレットの `Library: Add active tab from sketch` でも可。
-  - URL 入力 + `+`: リモート登録。
-  - ゴミ箱アイコンで登録解除（`libs/` のファイルと全作品の ON 設定からも除去）。
+- **LIB**:
+  - **LIBRARIES**: 登録済みライブラリ一覧。`p5.js` は常に有効（CORE）、`p5.sound.js` / `Easing.js` / 追加したライブラリは **チェックボックス** でこの作品での ON/OFF を切り替えます。同じ一覧がどの作品の LIB からでも表示され、チェックボックスで有効化できます。`×` ボタンで登録解除（`libs/` のファイルと全作品の ON 設定からも除去）。
+  - **FROM THIS SKETCH**: 現在の作品のコードファイル一覧を **チェックボックス** で表示。チェックするとそのファイルをライブラリとして `libs/` と `libs/registry.json` に登録します（未保存変更は先に保存。`p5.min.js` など組み込み名は登録不可）。チェックを外すと確認のうえ登録解除します。登録後は他の作品の LIB 一覧にも `p5.sound.js` と同じように表示され、チェックボックスで ON/OFF できます。
+  - **ADD**: URL 入力 + `+` でリモート登録、`+ .JS`（アップロードアイコン）でローカルの `.js` を登録。
+  - コマンドパレットの `Library: Add active tab from sketch` でも現在のアクティブタブを登録/更新できます。
 - **FILES**: アセットのドラッグ＆ドロップ / 選択アップロード。`.js` をアップロードすると新しいコードタブになります。コピーアイコンで `assets/<name>` をクリップボードへ、`×` アイコンで削除。
 - **SETTINGS**: `SHORTCUTS` 一覧のみ。テーマカラーの変更 UI はありません（配色は白地・黒・`#0f0` 固定）。公開側に SETTINGS はありません。
 
@@ -140,7 +140,7 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 - アセットは実行ページからの相対パスで参照します（例: `loadImage('assets/My_Dot_1.png')`、`loadJSON('assets/data.json')`）。
 - アセットのファイル名はアップロード時に URL 安全な ASCII 名へ変換されます（`My Photo (1).PNG` → `My_Photo_1.png`）。同名は `-2` が付きます。
 - 対応アセット拡張子: `png jpg jpeg gif webp svg ttf otf woff woff2 json csv txt frag vert glsl mp3 wav ogg m4a mp4 webm`（1 ファイル最大 20MB）。`.js` はコードタブへ。
-- ライブラリ: 同梱の `Easing.js` と `p5.sound.js` が最初から登録済みです。自作クラスは `libs/` に `.js` として置くか、LIB の `FROM SKETCH` で作品の JS ファイルから登録し、スイッチ ON するだけでグローバルに使えます（例: `libs/easing.js`）。リモート URL のライブラリは CDN 等から直接読み込まれます（オフラインでは使えません）。
+- ライブラリ: 同梱の `Easing.js` と `p5.sound.js` が最初から登録済みです。自作クラスは `libs/` に `.js` として置くか、LIB の `FROM THIS SKETCH` で現在の作品の JS ファイルをチェックして登録し、各作品の LIB 一覧でチェックボックスを ON にするとグローバルに使えます（例: `libs/easing.js`）。リモート URL のライブラリは CDN 等から直接読み込まれます（オフラインでは使えません）。
 
 ## データ構造
 
@@ -248,8 +248,8 @@ git switch main && git pull --ff-only
 - dev サーバーは `localhost` にバインド。API はループバック接続・`Host`・`Origin`・`Sec-Fetch-Site`・カスタムヘッダ `x-5ketch-local: 1` を検証します。**`--host 0.0.0.0` 等で LAN に公開しないでください。**
 - パスは ID / ファイル名のホワイトリスト検証に加え、`path.resolve` 後のルート内チェックと symlink 拒否を実施。ファイル書き込みは一時ファイル + rename のアトミック書き込み、サイズ上限あり（コード 1MB / ライブラリ 8MB / アセット 20MB）。
 - プレビュー iframe は `sandbox="allow-scripts allow-downloads allow-pointer-lock"`（`allow-same-origin` なし）で親ページ・API から隔離。実行に必要な静的 GET（`/sketches/*`、`/libs/*`）のみ `Access-Control-Allow-Origin: *` を返します。ローカル撮影用のブリッジは dev の `__preview.html` にだけ注入し、`postMessage` で canvas の 600×600 WebP を親へ返します（公開 `index.html` には含めず `verify-dist` が検査）。
-- `verify-dist` は、`dist/` に非公開作品・`sketch.json`・非公開サムネイル・API 文字列・CodeMirror / エディタコード・クイックピック / FROM SKETCH 系のローカル実装が含まれていないことを検査し、1 件でもあればビルドを失敗させます。
-- ローカル専用 API には `GET /api/sketch-files`、`POST /api/libs/from-sketch`、`POST /api/sketches/:id/thumbnail`（`image/webp` の現在フレーム保存）があり、どれも /api のループバック + `x-5ketch-local` ガードと検証を通ります。
+- `verify-dist` は、`dist/` に非公開作品・`sketch.json`・非公開サムネイル・API 文字列・CodeMirror / エディタコード・クイックピック / ライブラリ登録系のローカル実装が含まれていないことを検査し、1 件でもあればビルドを失敗させます。
+- ローカル専用 API には `POST /api/libs/from-sketch`（作品の保存済み `.js` をライブラリ登録/更新）、`POST /api/sketches/:id/thumbnail`（`image/webp` の現在フレーム保存）があり、どれも /api のループバック + `x-5ketch-local` ガードと検証を通ります。
 - カラーは固定（変更 UI・`localStorage` 保存なし）。作品コードは sandbox iframe 内のため親の `localStorage` や dev API にアクセスできません。
 
 ## 参考

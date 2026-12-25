@@ -32,7 +32,7 @@ import {
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { LICENSES } from '../../shared/licenses.mjs';
-import { isCodeFileName, sanitizeCodeFileName } from '../../shared/validate.mjs';
+import { isCodeFileName, sanitizeCodeFileName, sanitizeLibFileName } from '../../shared/validate.mjs';
 import { Drawer } from '../app/drawer';
 import { icon, type IconName } from '../app/icons';
 import type { AssetInfo, LibraryEntry, LocalPanel, SketchMeta, View } from '../app/types';
@@ -1043,6 +1043,95 @@ export async function createStudio(sketchId: string): Promise<View> {
   function buildLibsPanel(): HTMLElement {
     const panel = el('div', { class: 'drawer-panel' });
 
+    panel.append(el('div', { class: 'drawer-section-label' }, 'LIBRARIES'));
+    for (const entry of registry) {
+      const enabled = entry.builtin || meta.libraries.includes(entry.id);
+      const check = el('input', {
+        class: 'lib-check',
+        type: 'checkbox',
+        'aria-label': `Enable ${entry.name}`,
+        title: entry.builtin ? 'Always loaded first' : `Enable ${entry.name} in this sketch`,
+      });
+      check.checked = enabled;
+      if (entry.builtin) {
+        check.disabled = true;
+      } else {
+        check.addEventListener('change', () => void toggleLibrary(entry.id));
+      }
+      const row = el(
+        'div',
+        { class: 'lib-row' },
+        check,
+        el(
+          'span',
+          {
+            class: `lib-row-name ${enabled ? 'on' : 'off'}`,
+            title: entry.url ? `${entry.name} — ${entry.url}` : entry.name,
+          },
+          entry.name,
+        ),
+      );
+      if (entry.builtin) {
+        row.append(el('span', { class: 'lib-tag', title: 'Always loaded first' }, 'CORE'));
+      } else {
+        row.append(
+          el(
+            'button',
+            {
+              class: 'lib-row-btn',
+              type: 'button',
+              title: `Remove ${entry.name}`,
+              'aria-label': `Remove ${entry.name}`,
+              onclick: () => void handleRemoveLibrary(entry),
+            },
+            icon('close', 15),
+          ),
+        );
+      }
+      panel.append(row);
+    }
+
+    panel.append(el('div', { class: 'drawer-section-label' }, 'FROM THIS SKETCH'));
+    for (const file of meta.files) {
+      const libFileName = sanitizeLibFileName(file);
+      const existing = registry.find((entry) => entry.src === `libs/${libFileName}`);
+      const check = el('input', {
+        class: 'lib-check',
+        type: 'checkbox',
+        'aria-label': `Register ${file} as a library`,
+      });
+      check.checked = Boolean(existing);
+      if (existing?.builtin) {
+        check.disabled = true;
+        check.title = 'Built-in library names cannot be overwritten';
+      } else {
+        check.title = existing
+          ? `Registered as ${existing.name} — uncheck to remove`
+          : `Register ${file} as a library`;
+      }
+      const row = el(
+        'label',
+        { class: 'lib-row lib-file-row', title: check.title },
+        check,
+        el('span', { class: `lib-row-name ${existing ? 'on' : 'off'}` }, file),
+      );
+      if (!existing?.builtin) {
+        check.addEventListener('change', () => {
+          void (async () => {
+            if (check.checked) {
+              const ok = await registerLibraryFromSketch(id, file);
+              if (!ok) check.checked = false;
+            } else if (existing) {
+              const ok = await handleRemoveLibrary(existing);
+              if (!ok) check.checked = true;
+            }
+          })();
+        });
+      }
+      panel.append(row);
+    }
+
+    panel.append(el('div', { class: 'drawer-section-label' }, 'ADD'));
     const urlInput = el('input', {
       class: 'drawer-input',
       type: 'text',
@@ -1098,105 +1187,14 @@ export async function createStudio(sketchId: string): Promise<View> {
         fileInput,
       ),
     );
-
-    // Add a library directly from a saved sketch code file.
-    panel.append(el('div', { class: 'drawer-section-label' }, 'FROM SKETCH'));
-    const picker = el('select', {
-      class: 'drawer-input drawer-select',
-      'aria-label': 'Sketch file to register as a library',
-    });
-    picker.disabled = true;
-    picker.append(el('option', { value: '' }, 'SELECT SKETCH FILE…'));
-    const addFromSketchBtn = el(
-      'button',
-      {
-        class: 'drawer-action-btn',
-        type: 'submit',
-        title: 'Add selected sketch file as a library',
-        'aria-label': 'Add selected sketch file as a library',
-        disabled: true,
-      },
-      icon('plus', 16),
-    );
-    const sketchForm = el('form', { class: 'drawer-form' }, picker, addFromSketchBtn);
-    sketchForm.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const value = picker.value;
-      if (!value) return;
-      const slash = value.lastIndexOf('/');
-      if (slash <= 0) return;
-      void registerLibraryFromSketch(value.slice(0, slash), value.slice(slash + 1));
-    });
-    picker.addEventListener('change', () => {
-      addFromSketchBtn.disabled = !picker.value;
-    });
-    panel.append(sketchForm);
-    void api
-      .listSketchFiles()
-      .then((res) => {
-        if (!picker.isConnected) return;
-        for (const group of res.sketches) {
-          for (const file of group.files) {
-            const suffix = group.id === id ? ' · THIS' : '';
-            picker.append(
-              el('option', { value: `${group.id}/${file}` }, `${group.title} / ${file}${suffix}`),
-            );
-          }
-        }
-        picker.disabled = false;
-      })
-      .catch((error) => {
-        showToast(errorText(error, 'FILES_ERR'));
-      });
-
-    for (const entry of registry) {
-      const enabled = entry.builtin || meta.libraries.includes(entry.id);
-      const row = el(
-        'div',
-        { class: 'lib-row' },
-        el(
-          'span',
-          { class: `lib-row-name ${enabled ? 'on' : 'off'}`, title: entry.url ? `${entry.name} — ${entry.url}` : entry.name },
-          entry.name,
-        ),
-      );
-      if (entry.builtin) {
-        row.append(el('span', { class: 'lib-tag', title: 'Always loaded first' }, 'CORE'));
-      } else {
-        row.append(
-          el(
-            'button',
-            {
-              class: 'lib-row-btn',
-              type: 'button',
-              title: `Remove ${entry.name}`,
-              'aria-label': `Remove ${entry.name}`,
-              onclick: () => void handleRemoveLibrary(entry),
-            },
-            icon('close', 15),
-          ),
-        );
-        const toggle = el('button', {
-          class: `toggle-btn${enabled ? ' on' : ''}`,
-          type: 'button',
-          role: 'switch',
-          'aria-checked': String(enabled),
-          'aria-label': `Toggle ${entry.name}`,
-          title: `Toggle ${entry.name}`,
-        });
-        toggle.addEventListener('click', () => void toggleLibrary(entry.id));
-        row.append(toggle);
-      }
-      panel.append(row);
-    }
     return panel;
   }
 
-  async function registerLibraryFromSketch(sketchId: string, fileName: string): Promise<void> {
+  async function registerLibraryFromSketch(sketchId: string, fileName: string): Promise<boolean> {
     try {
       if (sketchId === id && filesDirty()) {
         const savedOk = await saveAll();
-        if (!savedOk) return;
+        if (!savedOk) return false;
       }
       const res = await api.addLibraryFromSketch(sketchId, fileName);
       registry = res.registry.libraries;
@@ -1204,8 +1202,10 @@ export async function createStudio(sketchId: string): Promise<View> {
       refreshLibsUi();
       showToast(`${res.updated ? 'LIB_UPDATED' : 'LIB_ADD'}: ${res.entry.name}`);
       if (wasEnabled) reloadPreview();
+      return true;
     } catch (error) {
       showToast(errorText(error, 'LIB_ERR'));
+      return false;
     }
   }
 
@@ -1246,10 +1246,10 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
   }
 
-  async function handleRemoveLibrary(entry: LibraryEntry): Promise<void> {
-    if (entry.builtin) return;
+  async function handleRemoveLibrary(entry: LibraryEntry): Promise<boolean> {
+    if (entry.builtin) return false;
     const detailText = entry.src ? ' Its file in libs/ is deleted too.' : '';
-    if (!window.confirm(`Remove library "${entry.name}"?${detailText}`)) return;
+    if (!window.confirm(`Remove library "${entry.name}"?${detailText}`)) return false;
     try {
       const res = await api.deleteLibrary(entry.id);
       registry = res.registry.libraries;
@@ -1259,8 +1259,10 @@ export async function createStudio(sketchId: string): Promise<View> {
       refreshLibsUi();
       if (wasEnabled) reloadPreview();
       showToast(`LIB_DEL: ${entry.name}`);
+      return true;
     } catch (error) {
       showToast(errorText(error, 'LIB_ERR'));
+      return false;
     }
   }
 

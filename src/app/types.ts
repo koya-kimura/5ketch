@@ -44,12 +44,6 @@ export interface Registry {
   libraries: LibraryEntry[];
 }
 
-export interface SketchFileGroup {
-  id: string;
-  title: string;
-  files: string[];
-}
-
 export interface View {
   el: HTMLElement;
   destroy?: () => void;

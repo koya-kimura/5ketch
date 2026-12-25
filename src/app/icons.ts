@@ -1,18 +1,21 @@
-/** Small dependency-free icons shared by the public gallery/viewer and the local studio. */
+/** Small, dependency-free line icons shared by the public gallery/viewer and the local studio. */
 
 type IconTag = 'path' | 'circle' | 'rect' | 'line' | 'polygon';
 type IconNode = [IconTag, Record<string, string | number>];
 
-/** Panel category buttons keep single-kanji font glyphs. */
-const GLYPHS = {
-  meta: '情',
-  library: '庫',
-  files: '資',
-  settings: '設',
-} as const;
-
 const ICONS = {
   close: [['path', { d: 'M5 5l14 14M19 5 5 19' }]],
+  settings: [
+    ['path', { d: 'M12 2.5 20.2 7.25v9.5L12 21.5 3.8 16.75v-9.5z' }],
+    ['circle', { cx: 12, cy: 12, r: 3.2 }],
+  ],
+  library: [
+    ['path', { d: 'M4 5h4v15H4zM10 5h4v15h-4zM15 6l3-1 2 13-3 1z' }],
+  ],
+  files: [['path', { d: 'M3 6h7l2 2h9v11H3z' }]],
+  meta: [
+    ['path', { d: 'M6 3h9l3 3v15H6zM9 10h6M9 14h6M9 18h4' }],
+  ],
   play: [['polygon', { points: '7,4 21,12 7,20', fill: 'currentColor', stroke: 'none' }]],
   code: [['path', { d: 'M8 6 3 12l5 6M16 6l5 6-5 6' }]],
   split: [
@@ -47,21 +50,11 @@ const ICONS = {
   ],
 } satisfies Record<string, IconNode[]>;
 
-export type IconName = keyof typeof GLYPHS | keyof typeof ICONS;
+export type IconName = keyof typeof ICONS;
 
 const NS = 'http://www.w3.org/2000/svg';
 
-/** Render an icon: panel categories are 1-kanji font glyphs, controls are SVG icons. */
-export function icon(name: IconName, size = 16, className = 'ico'): SVGSVGElement | HTMLSpanElement {
-  if (name in GLYPHS) {
-    const span = document.createElement('span');
-    span.className = className;
-    span.setAttribute('aria-hidden', 'true');
-    span.style.setProperty('--ico-size', `${size}px`);
-    span.textContent = GLYPHS[name as keyof typeof GLYPHS];
-    return span;
-  }
-  const nodes = ICONS[name as keyof typeof ICONS];
+export function icon(name: IconName, size = 16, className = 'ico'): SVGSVGElement {
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));
@@ -75,7 +68,7 @@ export function icon(name: IconName, size = 16, className = 'ico'): SVGSVGElemen
   svg.setAttribute('focusable', 'false');
   svg.classList.add(...className.split(/\s+/).filter(Boolean));
   svg.style.setProperty('--ico-size', `${size}px`);
-  for (const [tag, attrs] of nodes) {
+  for (const [tag, attrs] of ICONS[name]) {
     const node = document.createElementNS(NS, tag);
     for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
     svg.append(node);

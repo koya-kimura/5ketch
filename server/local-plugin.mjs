@@ -14,7 +14,6 @@ import {
   deleteSketch,
   deleteSketchFile,
   getSketchDetail,
-  listSketchFiles,
   readRegistry,
   removeLibrary,
   renameSketchFile,
@@ -280,12 +279,6 @@ export function createLocalMiddleware(root) {
           .filter(Boolean)
           .map(decodeSegment); // ['api', ...]
         const route = segments.slice(1);
-
-        // /api/sketch-files — picker source for "add library from sketch"
-        if (route.length === 1 && route[0] === 'sketch-files' && method === 'GET') {
-          sendJson(res, 200, { sketches: listSketchFiles(root) });
-          return;
-        }
 
         // /api/sketches
         if (route.length === 1 && route[0] === 'sketches') {
