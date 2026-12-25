@@ -377,29 +377,7 @@ a:focus-visible,
 .grid-fallback {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 22%;
-  background: var(--text);
-  color: var(--bg);
-}
-
-.grid-fallback-kicker {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-}
-
-.grid-fallback-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.2;
-  word-break: break-word;
+  background: var(--signal);
 }
 
 .grid-draft-ring,

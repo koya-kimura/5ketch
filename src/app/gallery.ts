@@ -199,14 +199,8 @@ export function mountGallery({ manifest, local = false, onNew }: GalleryOptions)
         }),
       );
     } else {
-      card.append(
-        el(
-          'div',
-          { class: 'grid-fallback' },
-          el('span', { class: 'grid-fallback-kicker' }, '5KETCH'),
-          el('span', { class: 'grid-fallback-title' }, sketch.title),
-        ),
-      );
+      // Untaken thumbnails render as a solid #0f0 circle with no text.
+      card.append(el('div', { class: 'grid-fallback', 'aria-hidden': 'true' }));
     }
 
     if (isDraft) {
