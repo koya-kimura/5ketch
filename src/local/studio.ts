@@ -308,6 +308,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   let draggingAssetKind: 'file' | 'folder' | null = null;
   let assetMenuEl: HTMLElement | null = null;
   let assetMenuCleanup: (() => void) | null = null;
+  let assetMenuHighlightEl: HTMLElement | null = null;
   let statusSaving = false;
   let saveChain: Promise<boolean> = Promise.resolve(true);
   let metaSaveChain: Promise<boolean> = Promise.resolve(true);
@@ -1002,7 +1003,6 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   function metaToggleRow(
     label: string,
-    hint: string,
     get: () => boolean,
     set: (value: boolean) => void,
     toastPrefix: string,
@@ -1014,7 +1014,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       role: 'switch',
       'aria-checked': String(initial),
       'aria-label': label,
-      title: `${label} — ${hint}`,
+      title: label,
     });
     toggle.addEventListener('click', () => {
       const next = !get();
@@ -1026,17 +1026,7 @@ export async function createStudio(sketchId: string): Promise<View> {
         if (ok) showToast(`${toastPrefix}: ${next ? 'ON' : 'OFF'}`);
       });
     });
-    return el(
-      'div',
-      { class: 'meta-toggle-row' },
-      el(
-        'span',
-        { class: 'meta-toggle-copy' },
-        el('span', { class: 'meta-toggle-title' }, label),
-        el('span', { class: 'meta-toggle-hint' }, hint),
-      ),
-      toggle,
-    );
+    return el('div', { class: 'meta-toggle-row' }, el('span', { class: 'meta-toggle-title' }, label), toggle);
   }
 
   function buildMetaPanel(): HTMLElement {
@@ -1159,18 +1149,13 @@ export async function createStudio(sketchId: string): Promise<View> {
     licenseSection.append(licenseOptions);
     panel.append(licenseSection);
 
-    // --- SHARE: thumbnail + visibility ------------------------------------
-    const shareSection = section('SHARE');
+    // --- Action rows: thumbnail + visibility (no heading, no helper text) --
+    const shareSection = el('section', { class: 'meta-section' });
     shareSection.append(
       el(
         'div',
         { class: 'meta-toggle-row' },
-        el(
-          'span',
-          { class: 'meta-toggle-copy' },
-          el('span', { class: 'meta-toggle-title' }, 'THUMBNAIL'),
-          el('span', { class: 'meta-toggle-hint' }, 'Save current frame as 600×600 WebP'),
-        ),
+        el('span', { class: 'meta-toggle-title' }, 'THUMBNAIL'),
         el(
           'button',
           {
@@ -1187,7 +1172,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     shareSection.append(
       metaToggleRow(
         'PUBLIC',
-        'Show in the public gallery',
         () => meta.public,
         (value) => {
           meta.public = value;
@@ -1198,7 +1182,6 @@ export async function createStudio(sketchId: string): Promise<View> {
     shareSection.append(
       metaToggleRow(
         'CODE VIEW',
-        'Allow read-only source viewing',
         () => meta.showCode,
         (value) => {
           meta.showCode = value;
@@ -1481,6 +1464,8 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
     assetMenuEl?.remove();
     assetMenuEl = null;
+    assetMenuHighlightEl?.classList.remove('is-context-target');
+    assetMenuHighlightEl = null;
   }
 
   interface AssetMenuItemDef {
@@ -1489,8 +1474,15 @@ export async function createStudio(sketchId: string): Promise<View> {
     action: () => void;
   }
 
-  function openAssetMenu(x: number, y: number, items: AssetMenuItemDef[]): void {
+  function openAssetMenu(
+    x: number,
+    y: number,
+    items: AssetMenuItemDef[],
+    highlight: HTMLElement | null = null,
+  ): void {
     closeAssetMenu();
+    assetMenuHighlightEl = highlight;
+    highlight?.classList.add('is-context-target');
     const menu = el('div', { class: 'asset-menu', role: 'menu', 'aria-label': 'Asset actions' });
     for (const def of items) {
       menu.append(
@@ -1784,10 +1776,15 @@ export async function createStudio(sketchId: string): Promise<View> {
       folderRow.addEventListener('contextmenu', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        openAssetMenu(event.clientX, event.clientY, [
-          { label: 'RENAME', icon: 'edit', action: () => startFolderRename(folderPath) },
-          { label: 'DELETE', icon: 'trash', action: () => void handleDeleteFolder(folderPath) },
-        ]);
+        openAssetMenu(
+          event.clientX,
+          event.clientY,
+          [
+            { label: 'RENAME', icon: 'edit', action: () => startFolderRename(folderPath) },
+            { label: 'DELETE', icon: 'trash', action: () => void handleDeleteFolder(folderPath) },
+          ],
+          folderRow,
+        );
       });
       attachAssetDropTarget(folderRow, folderPath, folderOpen);
       panel.append(folderRow);
@@ -1815,17 +1812,22 @@ export async function createStudio(sketchId: string): Promise<View> {
       assetRowEl.addEventListener('contextmenu', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        openAssetMenu(event.clientX, event.clientY, [
-          { label: 'RENAME', icon: 'edit', action: () => startAssetRename(asset.path) },
-          {
-            label: 'COPY PATH',
-            icon: 'copy',
-            action: () => {
-              void copyToClipboard(assetRef).then((ok) => showToast(ok ? `COPIED: ${assetRef}` : 'COPY_ERR'));
+        openAssetMenu(
+          event.clientX,
+          event.clientY,
+          [
+            { label: 'RENAME', icon: 'edit', action: () => startAssetRename(asset.path) },
+            {
+              label: 'COPY PATH',
+              icon: 'copy',
+              action: () => {
+                void copyToClipboard(assetRef).then((ok) => showToast(ok ? `COPIED: ${assetRef}` : 'COPY_ERR'));
+              },
             },
-          },
-          { label: 'DELETE', icon: 'trash', action: () => void handleDeleteAsset(asset) },
-        ]);
+            { label: 'DELETE', icon: 'trash', action: () => void handleDeleteAsset(asset) },
+          ],
+          assetRowEl,
+        );
       });
       panel.append(assetRowEl);
     }
