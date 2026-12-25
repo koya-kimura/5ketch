@@ -643,6 +643,85 @@
 }
 
 /* ---------- Assets ---------- */
+.assets-panel {
+  position: relative;
+  flex: 1 0 auto;
+}
+
+.asset-menu {
+  position: fixed;
+  z-index: 400;
+  min-width: 168px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  background: var(--text);
+  color: var(--bg);
+}
+
+.asset-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  color: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.asset-menu-item:hover,
+.asset-menu-item:focus-visible {
+  background: var(--signal);
+  color: var(--signal-text);
+}
+
+.asset-menu-item .ico {
+  width: 15px;
+  height: 15px;
+}
+
+.asset-drop-veil {
+  position: absolute;
+  top: 32px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--signal);
+  color: var(--signal-text);
+  pointer-events: none;
+}
+
+.asset-drop-veil .ico {
+  width: 22px;
+  height: 22px;
+}
+
+.asset-drop-veil-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.asset-drop-veil-path {
+  max-width: 90%;
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .asset-crumbs {
   display: flex;
   align-items: center;
@@ -690,50 +769,6 @@
   margin: 0 2px;
   color: var(--muted);
   font-size: 10px;
-}
-
-.asset-toolbar-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  height: 32px;
-  flex-shrink: 0;
-  padding: 0 12px;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-
-.asset-toolbar-btn:hover {
-  background: var(--surface);
-  color: var(--text);
-}
-
-.asset-toolbar-btn .ico {
-  width: 15px;
-  height: 15px;
-}
-
-.dropzone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  height: 96px;
-  background: transparent;
-  color: var(--muted);
-  letter-spacing: 0.08em;
-  text-align: center;
-  cursor: pointer;
-}
-
-.dropzone:hover,
-.dropzone.dragover {
-  background: var(--surface);
-  color: var(--text);
 }
 
 .asset-row {
@@ -1084,15 +1119,6 @@
 .drawer-action-btn .ico {
   width: 15px;
   height: 15px;
-}
-
-.dropzone {
-  gap: 6px;
-}
-
-.dropzone .ico {
-  width: 18px;
-  height: 18px;
 }
 
 .shortcut-plus {

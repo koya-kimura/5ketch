@@ -306,6 +306,8 @@ export async function createStudio(sketchId: string): Promise<View> {
   let renamingFolder: string | null = null;
   let draggingAssetPath: string | null = null;
   let draggingAssetKind: 'file' | 'folder' | null = null;
+  let assetMenuEl: HTMLElement | null = null;
+  let assetMenuCleanup: (() => void) | null = null;
   let statusSaving = false;
   let saveChain: Promise<boolean> = Promise.resolve(true);
   let metaSaveChain: Promise<boolean> = Promise.resolve(true);
@@ -316,6 +318,27 @@ export async function createStudio(sketchId: string): Promise<View> {
    * DOM skeleton
    * ------------------------------------------------------------------ */
   const drawer = new Drawer();
+
+  const assetFileInput = el('input', {
+    type: 'file',
+    multiple: true,
+    class: 'hidden',
+    'aria-label': 'Upload files',
+  });
+  assetFileInput.addEventListener('change', () => {
+    const files = assetFileInput.files ? Array.from(assetFileInput.files) : [];
+    assetFileInput.value = '';
+    if (files.length) void handleUploadedFiles(files);
+  });
+  const assetDropVeilPath = el('span', { class: 'asset-drop-veil-path' });
+  const assetDropVeil = el(
+    'div',
+    { class: 'asset-drop-veil hidden', 'aria-hidden': 'true' },
+    icon('upload', 20),
+    el('span', { class: 'asset-drop-veil-label' }, 'DROP TO UPLOAD'),
+    assetDropVeilPath,
+  );
+  drawer.el.append(assetFileInput, assetDropVeil);
 
   const titleInput = el('input', {
     class: 'title-input',
@@ -368,6 +391,10 @@ export async function createStudio(sketchId: string): Promise<View> {
     if (name && panelNames.includes(name as LocalPanel)) lastPanel = name as LocalPanel;
     for (const panelName of panelNames) {
       drawerButtons[panelName].classList.toggle('active', drawer.current === panelName);
+    }
+    if (drawer.current !== 'files') {
+      hideFileDropUi();
+      closeAssetMenu();
     }
   };
 
@@ -1447,6 +1474,93 @@ export async function createStudio(sketchId: string): Promise<View> {
     return el('div', { class: 'asset-row asset-row-editing' }, input);
   }
 
+  function closeAssetMenu(): void {
+    if (assetMenuCleanup) {
+      assetMenuCleanup();
+      assetMenuCleanup = null;
+    }
+    assetMenuEl?.remove();
+    assetMenuEl = null;
+  }
+
+  function openAssetMenu(x: number, y: number): void {
+    closeAssetMenu();
+    const menu = el('div', { class: 'asset-menu', role: 'menu', 'aria-label': 'Asset actions' });
+    const addItem = (label: string, iconName: 'files' | 'upload', action: () => void): void => {
+      const item = el(
+        'button',
+        {
+          class: 'asset-menu-item',
+          type: 'button',
+          role: 'menuitem',
+          onclick: () => {
+            closeAssetMenu();
+            action();
+          },
+        },
+        icon(iconName, 15),
+        el('span', {}, label),
+      );
+      menu.append(item);
+    };
+    addItem('NEW FOLDER', 'files', () => void promptNewFolder());
+    addItem('UPLOAD', 'upload', () => triggerAssetUpload());
+    document.body.append(menu);
+    const rect = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 4))}px`;
+    assetMenuEl = menu;
+
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.target instanceof Node && menu.contains(event.target)) return;
+      closeAssetMenu();
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeAssetMenu();
+        return;
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('.asset-menu-item'));
+      if (items.length === 0) return;
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const next = current < 0 ? (delta > 0 ? 0 : items.length - 1) : (current + delta + items.length) % items.length;
+      items[next].focus();
+    };
+    const onDismiss = (): void => closeAssetMenu();
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onDismiss);
+    window.addEventListener('blur', onDismiss);
+    assetMenuCleanup = () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', onDismiss);
+      window.removeEventListener('blur', onDismiss);
+    };
+    menu.querySelector<HTMLButtonElement>('.asset-menu-item')?.focus();
+  }
+
+  function triggerAssetUpload(): void {
+    assetFileInput.value = '';
+    assetFileInput.click();
+  }
+
+  function dragHasFiles(event: DragEvent): boolean {
+    return Boolean(event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files'));
+  }
+
+  function hideFileDropUi(): void {
+    assetDropVeil.classList.add('hidden');
+    for (const node of drawer.body.querySelectorAll('.is-drop-target')) {
+      node.classList.remove('is-drop-target');
+    }
+  }
+
   function clearAssetDragState(): void {
     draggingAssetPath = null;
     draggingAssetKind = null;
@@ -1496,7 +1610,16 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   function attachAssetDropTarget(target: HTMLElement, folderPath: string, highlight: HTMLElement): void {
     target.addEventListener('dragover', (event) => {
-      if (!draggingAssetPath) return;
+      if (!draggingAssetPath) {
+        // OS files dropped on a folder row / breadcrumb upload into that folder.
+        if (!dragHasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+        hideFileDropUi();
+        highlight.classList.add('is-drop-target');
+        return;
+      }
       if (!assetDropTargetPath(folderPath)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1504,13 +1627,21 @@ export async function createStudio(sketchId: string): Promise<View> {
       highlight.classList.add('is-drop-target');
     });
     target.addEventListener('dragleave', (event) => {
-      if (!draggingAssetPath) return;
+      if (!draggingAssetPath && !dragHasFiles(event)) return;
       const next = event.relatedTarget;
       if (next instanceof Node && target.contains(next)) return;
       highlight.classList.remove('is-drop-target');
     });
     target.addEventListener('drop', (event) => {
-      if (!draggingAssetPath) return;
+      if (!draggingAssetPath) {
+        if (!dragHasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const files = event.dataTransfer ? Array.from(event.dataTransfer.files) : [];
+        hideFileDropUi();
+        if (files.length) void handleUploadedFiles(files, folderPath);
+        return;
+      }
       const source = draggingAssetPath;
       const targetPath = assetDropTargetPath(folderPath);
       event.preventDefault();
@@ -1539,7 +1670,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   function buildAssetsPanel(): HTMLElement {
-    const panel = el('div', { class: 'drawer-panel' });
+    const panel = el('div', { class: 'drawer-panel assets-panel' });
     if (renamingAsset !== null && !assets.some((asset) => asset.path === renamingAsset)) renamingAsset = null;
     if (renamingFolder !== null && !assetFolders.includes(renamingFolder)) renamingFolder = null;
     if (assetFolder !== '' && !assetFolders.includes(assetFolder)) {
@@ -1547,6 +1678,39 @@ export async function createStudio(sketchId: string): Promise<View> {
       while (parent !== '' && !assetFolders.includes(parent)) parent = assetParent(parent);
       assetFolder = parent;
     }
+    const folderLabel = assetFolder ? `assets/${assetFolder}/` : 'assets/';
+
+    // Empty space context menu (NEW FOLDER / UPLOAD) — Finder-like.
+    panel.addEventListener('contextmenu', (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('.asset-row, .asset-crumbs, .asset-rename-input, input')) return;
+      event.preventDefault();
+      openAssetMenu(event.clientX, event.clientY);
+    });
+
+    // External files dropped on empty space upload into the current folder.
+    panel.addEventListener('dragover', (event) => {
+      if (draggingAssetPath || !dragHasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      hideFileDropUi();
+      assetDropVeilPath.textContent = folderLabel;
+      assetDropVeil.classList.remove('hidden');
+    });
+    panel.addEventListener('dragleave', (event) => {
+      if (draggingAssetPath || !dragHasFiles(event)) return;
+      const next = event.relatedTarget;
+      if (next instanceof Node && panel.contains(next)) return;
+      hideFileDropUi();
+    });
+    panel.addEventListener('drop', (event) => {
+      if (draggingAssetPath || !dragHasFiles(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const files = event.dataTransfer ? Array.from(event.dataTransfer.files) : [];
+      hideFileDropUi();
+      if (files.length) void handleUploadedFiles(files, assetFolder);
+    });
 
     // Folder breadcrumb: ASSETS / images / ui
     const crumbs = el('nav', { class: 'asset-crumbs', 'aria-label': 'Asset folders' });
@@ -1583,54 +1747,6 @@ export async function createStudio(sketchId: string): Promise<View> {
       }
     }
     panel.append(crumbs);
-
-    const folderLabel = assetFolder ? `assets/${assetFolder}/` : 'assets/';
-    const fileInput = el('input', {
-      type: 'file',
-      multiple: true,
-      class: 'hidden',
-      'aria-label': 'Upload files',
-    });
-    fileInput.addEventListener('change', () => {
-      const files = fileInput.files ? Array.from(fileInput.files) : [];
-      fileInput.value = '';
-      if (files.length) void handleUploadedFiles(files);
-    });
-
-    const dropzone = el(
-      'label',
-      { class: 'dropzone', title: `Upload to ${folderLabel} (or .js to add a code tab)` },
-      icon('upload', 18),
-      el('span', {}, 'DROP / SELECT'),
-      fileInput,
-    );
-    dropzone.addEventListener('dragover', (event) => {
-      if (draggingAssetPath) return; // internal asset drag: folders/breadcrumbs are drop targets
-      event.preventDefault();
-      dropzone.classList.add('dragover');
-    });
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-    dropzone.addEventListener('drop', (event) => {
-      if (draggingAssetPath) return;
-      event.preventDefault();
-      dropzone.classList.remove('dragover');
-      const files = event.dataTransfer ? Array.from(event.dataTransfer.files) : [];
-      if (files.length) void handleUploadedFiles(files);
-    });
-    panel.append(dropzone);
-    panel.append(
-      el(
-        'button',
-        {
-          class: 'asset-toolbar-btn',
-          type: 'button',
-          title: `New folder in ${folderLabel}`,
-          onclick: () => void promptNewFolder(),
-        },
-        icon('files', 15),
-        el('span', {}, 'NEW FOLDER'),
-      ),
-    );
 
     const childFolders = assetFolders.filter((folder) => assetParent(folder) === assetFolder);
     const childAssets = assets.filter((asset) => assetParent(asset.path) === assetFolder);
@@ -1893,7 +2009,7 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
   }
 
-  async function handleUploadedFiles(files: File[]): Promise<void> {
+  async function handleUploadedFiles(files: File[], targetFolder = assetFolder): Promise<void> {
     for (const file of files) {
       try {
         if (file.name.toLowerCase().endsWith('.js')) {
@@ -1909,7 +2025,7 @@ export async function createStudio(sketchId: string): Promise<View> {
           switchFile(res.name);
           showToast(`TAB_ADD: ${res.name}`);
         } else {
-          const asset = await api.uploadAsset(assetFolder, file);
+          const asset = await api.uploadAsset(targetFolder, file);
           await reloadAssetLibrary();
           showToast(`UPLOAD: ${asset.path}`);
         }
@@ -2197,6 +2313,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       return true;
     },
     destroy(): void {
+      closeAssetMenu();
       quickPick.close();
       window.removeEventListener('keydown', onGlobalKeyDown);
       window.removeEventListener('beforeunload', onBeforeUnload);
