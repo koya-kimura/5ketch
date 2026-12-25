@@ -462,6 +462,41 @@ export function uploadAsset(root, id, originalName, buffer) {
   return { name: finalName, path: `assets/${finalName}`, size: buffer.length };
 }
 
+/**
+ * Rename an asset in place. The new name is sanitized like an upload;
+ * existing files are never overwritten and the extension must stay supported.
+ * @param {string} root
+ * @param {string} id
+ * @param {string} name
+ * @param {string} nextName
+ */
+export function renameAsset(root, id, name, nextName) {
+  readSketchMeta(root, id);
+  if (!isAssetName(name)) throw new StoreError(400, 'BAD_ASSET_NAME', 'Invalid asset name');
+  if (typeof nextName !== 'string' || !nextName.trim()) {
+    throw new StoreError(400, 'BAD_ASSET_NAME', 'Invalid asset name');
+  }
+  const safeName = sanitizeAssetName(nextName);
+  if (isJsFileName(safeName)) throw new StoreError(415, 'USE_CODE_UPLOAD', 'JS files are added as code tabs');
+  const ext = path.extname(safeName).toLowerCase();
+  if (!isAssetName(safeName) || !ASSET_EXTS.includes(ext)) {
+    throw new StoreError(415, 'UNSUPPORTED_TYPE', `Unsupported asset type: ${ext || safeName}`);
+  }
+  const source = resolveInside(root, 'sketches', id, 'assets', name);
+  let stat;
+  try {
+    stat = fs.lstatSync(source);
+  } catch {
+    throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${name}`);
+  }
+  if (!stat.isFile()) throw new StoreError(404, 'ASSET_NOT_FOUND', `Asset not found: ${name}`);
+  if (safeName === name) return { name, path: `assets/${name}`, size: stat.size };
+  const target = resolveInside(root, 'sketches', id, 'assets', safeName);
+  if (fs.existsSync(target)) throw new StoreError(409, 'ASSET_EXISTS', `Asset already exists: ${safeName}`);
+  fs.renameSync(source, target);
+  return { name: safeName, path: `assets/${safeName}`, size: stat.size };
+}
+
 /** @param {string} root @param {string} id @param {string} name */
 export function deleteAsset(root, id, name) {
   readSketchMeta(root, id);

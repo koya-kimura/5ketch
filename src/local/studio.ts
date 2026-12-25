@@ -290,6 +290,7 @@ export async function createStudio(sketchId: string): Promise<View> {
   let mode: Mode = loadMode();
   let deleted = false;
   let renamingName: string | null = null;
+  let renamingAsset: string | null = null;
   let statusSaving = false;
   let saveChain: Promise<boolean> = Promise.resolve(true);
   let metaSaveChain: Promise<boolean> = Promise.resolve(true);
@@ -1353,6 +1354,9 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   function buildAssetsPanel(): HTMLElement {
     const panel = el('div', { class: 'drawer-panel' });
+    if (renamingAsset !== null && !assets.some((asset) => asset.name === renamingAsset)) {
+      renamingAsset = null;
+    }
 
     const fileInput = el('input', {
       type: 'file',
@@ -1389,11 +1393,67 @@ export async function createStudio(sketchId: string): Promise<View> {
     if (assets.length === 0) panel.append(el('div', { class: 'empty-row' }, 'NO ASSETS'));
 
     for (const asset of assets) {
+      if (renamingAsset === asset.name) {
+        const input = el('input', {
+          class: 'asset-rename-input',
+          type: 'text',
+          spellcheck: 'false',
+          'aria-label': `Rename ${asset.name}`,
+          title: 'Enter to rename · Esc to cancel',
+        });
+        input.value = asset.name;
+        let done = false;
+        const finish = (commit: boolean): void => {
+          if (done) return;
+          done = true;
+          if (commit) {
+            void commitAssetRename(asset.name, input.value);
+          } else {
+            renamingAsset = null;
+            refreshAssetsUi();
+          }
+        };
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            finish(true);
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            finish(false);
+          } else {
+            event.stopPropagation();
+          }
+        });
+        input.addEventListener('blur', () => finish(true));
+        input.addEventListener('click', (event) => event.stopPropagation());
+        panel.append(el('div', { class: 'asset-row asset-row-editing' }, input));
+        continue;
+      }
+
+      const nameEl = el(
+        'span',
+        { class: 'asset-name', title: `${asset.path} — double-click to rename` },
+        asset.name,
+      );
+      nameEl.addEventListener('dblclick', () => startAssetRename(asset.name));
       panel.append(
         el(
           'div',
           { class: 'asset-row' },
-          el('span', { class: 'asset-name', title: asset.path }, asset.name),
+          nameEl,
+          el(
+            'button',
+            {
+              class: 'asset-rename',
+              type: 'button',
+              title: `Rename ${asset.name}`,
+              'aria-label': `Rename ${asset.name}`,
+              onclick: () => startAssetRename(asset.name),
+            },
+            icon('edit', 15),
+          ),
           el(
             'button',
             {
@@ -1422,6 +1482,37 @@ export async function createStudio(sketchId: string): Promise<View> {
       );
     }
     return panel;
+  }
+
+  function startAssetRename(name: string): void {
+    if (renamingAsset !== null) return;
+    renamingAsset = name;
+    refreshAssetsUi();
+    const input = drawer.body.querySelector<HTMLInputElement>('.asset-rename-input');
+    if (!input) return;
+    input.focus();
+    const dot = name.lastIndexOf('.');
+    input.setSelectionRange(0, dot > 0 ? dot : name.length);
+  }
+
+  async function commitAssetRename(oldName: string, rawName: string): Promise<void> {
+    renamingAsset = null;
+    const nextName = rawName.trim();
+    if (!nextName || nextName === oldName) {
+      refreshAssetsUi();
+      return;
+    }
+    try {
+      const renamed = await api.renameAsset(id, oldName, nextName);
+      assets = assets
+        .map((item) => (item.name === oldName ? renamed : item))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      refreshAssetsUi();
+      showToast(`RENAMED: ${renamed.name}`);
+    } catch (error) {
+      showToast(errorText(error, 'RENAME_ERR'));
+      refreshAssetsUi();
+    }
   }
 
   async function handleDeleteAsset(asset: AssetInfo): Promise<void> {

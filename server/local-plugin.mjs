@@ -16,6 +16,7 @@ import {
   getSketchDetail,
   readRegistry,
   removeLibrary,
+  renameAsset,
   renameSketchFile,
   resolveInside,
   saveSketchFile,
@@ -404,6 +405,13 @@ export function createLocalMiddleware(root) {
             const buffer = await readBody(req, LIMITS.assetBytes);
             const asset = uploadAsset(root, id, originalName, buffer);
             sendJson(res, 201, asset);
+            return;
+          }
+
+          if (route.length === 5 && route[2] === 'assets' && route[4] === 'rename' && method === 'POST') {
+            const body = await readJson(req);
+            const asset = renameAsset(root, id, route[3], body.to);
+            sendJson(res, 200, asset);
             return;
           }
 

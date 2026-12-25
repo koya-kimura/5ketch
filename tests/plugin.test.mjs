@@ -221,6 +221,41 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(assetRes.status, 201);
     assert.equal((await assetRes.json()).name, 'file.png');
 
+    const assetRenameRes = await fetch(`${base}/api/sketches/${newId}/assets/file.png/rename`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ to: 'Cover Art.png' }),
+    });
+    assert.equal(assetRenameRes.status, 200);
+    assert.deepEqual(await assetRenameRes.json(), {
+      name: 'Cover_Art.png',
+      path: 'assets/Cover_Art.png',
+      size: 4,
+    });
+    assert.equal(fs.existsSync(path.join(fx.root, 'sketches', newId, 'assets', 'file.png')), false);
+    assert.equal(fs.existsSync(path.join(fx.root, 'sketches', newId, 'assets', 'Cover_Art.png')), true);
+
+    const assetRenameSame = await fetch(`${base}/api/sketches/${newId}/assets/Cover_Art.png/rename`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ to: 'Cover Art.png' }),
+    });
+    assert.equal(assetRenameSame.status, 200);
+
+    const assetRenameUnsafe = await fetch(`${base}/api/sketches/${newId}/assets/Cover_Art.png/rename`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ to: 'script.js' }),
+    });
+    assert.equal(assetRenameUnsafe.status, 415);
+
+    const assetRenameMissing = await fetch(`${base}/api/sketches/${newId}/assets/missing.png/rename`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ to: 'x.png' }),
+    });
+    assert.equal(assetRenameMissing.status, 404);
+
     // traversal via API is rejected
     const badSave = await fetch(`${base}/api/sketches/${newId}/files/..%2Fsketch.js`, {
       method: 'PUT',

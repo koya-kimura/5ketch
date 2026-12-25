@@ -118,6 +118,12 @@ export const api = {
     });
   },
 
+  renameAsset(id: string, name: string, to: string): Promise<AssetInfo> {
+    return request<AssetInfo>('POST', `/api/sketches/${enc(id)}/assets/${enc(name)}/rename`, {
+      json: { to },
+    });
+  },
+
   async deleteAsset(id: string, name: string): Promise<void> {
     await request<{ ok: boolean }>('DELETE', `/api/sketches/${enc(id)}/assets/${enc(name)}`);
   },

@@ -22,6 +22,7 @@ import {
   readRegistry,
   readSketchMeta,
   removeLibrary,
+  renameAsset,
   renameSketchFile,
   resolveInside,
   saveSketchFile,
@@ -213,6 +214,39 @@ test('asset upload sanitizes, dedupes, lists and deletes; JS and unsafe types ar
     assert.equal(listAssets(fx.root, id).some((a) => a.name === 'data.json'), false);
     expectStoreError(() => deleteAsset(fx.root, id, 'data.json'), 'ASSET_NOT_FOUND');
     expectStoreError(() => deleteAsset(fx.root, id, '../sketch.js'), 'BAD_ASSET_NAME');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('renameAsset sanitizes names, rejects collisions/unsafe types and keeps listing sorted', () => {
+  const fx = makeFixture();
+  try {
+    const { meta: base } = createSketch(fx.root, { title: 'Asset Rename', date: new Date(2026, 11, 24) });
+    const id = base.id;
+    uploadAsset(fx.root, id, 'My Photo (1).PNG', Buffer.from([1, 2, 3]));
+
+    const renamed = renameAsset(fx.root, id, 'My_Photo_1.png', 'Cover Photo.PNG');
+    assert.deepEqual(renamed, { name: 'Cover_Photo.png', path: 'assets/Cover_Photo.png', size: 3 });
+    const assetsDir = path.join(fx.root, 'sketches', id, 'assets');
+    assert.equal(fs.existsSync(path.join(assetsDir, 'My_Photo_1.png')), false);
+    assert.equal(fs.existsSync(path.join(assetsDir, 'Cover_Photo.png')), true);
+
+    // same normalized name is a no-op
+    assert.deepEqual(renameAsset(fx.root, id, 'Cover_Photo.png', 'Cover Photo.PNG'), {
+      name: 'Cover_Photo.png',
+      path: 'assets/Cover_Photo.png',
+      size: 3,
+    });
+
+    uploadAsset(fx.root, id, 'other.png', Buffer.from([9]));
+    expectStoreError(() => renameAsset(fx.root, id, 'Cover_Photo.png', 'other.png'), 'ASSET_EXISTS');
+    expectStoreError(() => renameAsset(fx.root, id, 'Cover_Photo.png', 'evil.html'), 'UNSUPPORTED_TYPE');
+    expectStoreError(() => renameAsset(fx.root, id, 'Cover_Photo.png', 'script.js'), 'USE_CODE_UPLOAD');
+    expectStoreError(() => renameAsset(fx.root, id, 'Cover_Photo.png', '   '), 'BAD_ASSET_NAME');
+    expectStoreError(() => renameAsset(fx.root, id, 'missing.png', 'x.png'), 'ASSET_NOT_FOUND');
+    expectStoreError(() => renameAsset(fx.root, id, '../sketch.js', 'x.png'), 'BAD_ASSET_NAME');
+    assert.deepEqual(listAssets(fx.root, id).map((asset) => asset.name), ['Cover_Photo.png', 'other.png']);
   } finally {
     fx.cleanup();
   }
