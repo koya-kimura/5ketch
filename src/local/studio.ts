@@ -1483,28 +1483,33 @@ export async function createStudio(sketchId: string): Promise<View> {
     assetMenuEl = null;
   }
 
-  function openAssetMenu(x: number, y: number): void {
+  interface AssetMenuItemDef {
+    label: string;
+    icon: IconName;
+    action: () => void;
+  }
+
+  function openAssetMenu(x: number, y: number, items: AssetMenuItemDef[]): void {
     closeAssetMenu();
     const menu = el('div', { class: 'asset-menu', role: 'menu', 'aria-label': 'Asset actions' });
-    const addItem = (label: string, iconName: 'files' | 'upload', action: () => void): void => {
-      const item = el(
-        'button',
-        {
-          class: 'asset-menu-item',
-          type: 'button',
-          role: 'menuitem',
-          onclick: () => {
-            closeAssetMenu();
-            action();
+    for (const def of items) {
+      menu.append(
+        el(
+          'button',
+          {
+            class: 'asset-menu-item',
+            type: 'button',
+            role: 'menuitem',
+            onclick: () => {
+              closeAssetMenu();
+              def.action();
+            },
           },
-        },
-        icon(iconName, 15),
-        el('span', {}, label),
+          icon(def.icon, 15),
+          el('span', {}, def.label),
+        ),
       );
-      menu.append(item);
-    };
-    addItem('NEW FOLDER', 'files', () => void promptNewFolder());
-    addItem('UPLOAD', 'upload', () => triggerAssetUpload());
+    }
     document.body.append(menu);
     const rect = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 4))}px`;
@@ -1685,7 +1690,10 @@ export async function createStudio(sketchId: string): Promise<View> {
       const target = event.target;
       if (target instanceof HTMLElement && target.closest('.asset-row, .asset-crumbs, .asset-rename-input, input')) return;
       event.preventDefault();
-      openAssetMenu(event.clientX, event.clientY);
+      openAssetMenu(event.clientX, event.clientY, [
+        { label: 'NEW FOLDER', icon: 'files', action: () => void promptNewFolder() },
+        { label: 'UPLOAD', icon: 'upload', action: () => triggerAssetUpload() },
+      ]);
     });
 
     // External files dropped on empty space upload into the current folder.
@@ -1763,7 +1771,7 @@ export async function createStudio(sketchId: string): Promise<View> {
           class: 'asset-folder-open',
           type: 'button',
           draggable: 'true',
-          title: `Open assets/${folderPath}/ — drag onto a folder or breadcrumb to move`,
+          title: `Open assets/${folderPath}/ — drag to move, right-click for actions`,
           'aria-label': `Open folder ${folderPath}`,
           onclick: () => setAssetFolder(folderPath),
         },
@@ -1772,33 +1780,15 @@ export async function createStudio(sketchId: string): Promise<View> {
       );
       folderOpen.addEventListener('dragstart', (event) => startAssetDrag(event, folderPath, 'folder'));
       folderOpen.addEventListener('dragend', endAssetDrag);
-      const folderRow = el(
-        'div',
-        { class: 'asset-row asset-folder-row' },
-        folderOpen,
-        el(
-          'button',
-          {
-            class: 'asset-rename',
-            type: 'button',
-            title: `Rename or move folder ${folderPath}`,
-            'aria-label': `Rename or move folder ${folderPath}`,
-            onclick: () => startFolderRename(folderPath),
-          },
-          icon('edit', 15),
-        ),
-        el(
-          'button',
-          {
-            class: 'asset-del',
-            type: 'button',
-            title: `Delete folder ${folderPath}`,
-            'aria-label': `Delete folder ${folderPath}`,
-            onclick: () => void handleDeleteFolder(folderPath),
-          },
-          icon('close', 15),
-        ),
-      );
+      const folderRow = el('div', { class: 'asset-row asset-folder-row' }, folderOpen);
+      folderRow.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openAssetMenu(event.clientX, event.clientY, [
+          { label: 'RENAME', icon: 'edit', action: () => startFolderRename(folderPath) },
+          { label: 'DELETE', icon: 'trash', action: () => void handleDeleteFolder(folderPath) },
+        ]);
+      });
       attachAssetDropTarget(folderRow, folderPath, folderOpen);
       panel.append(folderRow);
     }
@@ -1821,48 +1811,23 @@ export async function createStudio(sketchId: string): Promise<View> {
       nameEl.addEventListener('dblclick', () => startAssetRename(asset.path));
       nameEl.addEventListener('dragstart', (event) => startAssetDrag(event, asset.path, 'file'));
       nameEl.addEventListener('dragend', endAssetDrag);
-      panel.append(
-        el(
-          'div',
-          { class: 'asset-row' },
-          nameEl,
-          el(
-            'button',
-            {
-              class: 'asset-rename',
-              type: 'button',
-              title: `Rename or move ${assetRef}`,
-              'aria-label': `Rename or move ${assetRef}`,
-              onclick: () => startAssetRename(asset.path),
+      const assetRowEl = el('div', { class: 'asset-row' }, nameEl);
+      assetRowEl.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openAssetMenu(event.clientX, event.clientY, [
+          { label: 'RENAME', icon: 'edit', action: () => startAssetRename(asset.path) },
+          {
+            label: 'COPY PATH',
+            icon: 'copy',
+            action: () => {
+              void copyToClipboard(assetRef).then((ok) => showToast(ok ? `COPIED: ${assetRef}` : 'COPY_ERR'));
             },
-            icon('edit', 15),
-          ),
-          el(
-            'button',
-            {
-              class: 'asset-copy',
-              type: 'button',
-              title: `Copy path ${assetRef}`,
-              'aria-label': `Copy path ${assetRef}`,
-              onclick: () => {
-                void copyToClipboard(assetRef).then((ok) => showToast(ok ? `COPIED: ${assetRef}` : 'COPY_ERR'));
-              },
-            },
-            icon('copy', 15),
-          ),
-          el(
-            'button',
-            {
-              class: 'asset-del',
-              type: 'button',
-              title: `Delete ${assetRef}`,
-              'aria-label': `Delete ${assetRef}`,
-              onclick: () => void handleDeleteAsset(asset),
-            },
-            icon('close', 15),
-          ),
-        ),
-      );
+          },
+          { label: 'DELETE', icon: 'trash', action: () => void handleDeleteAsset(asset) },
+        ]);
+      });
+      panel.append(assetRowEl);
     }
 
     if (childFolders.length === 0 && childAssets.length === 0) {

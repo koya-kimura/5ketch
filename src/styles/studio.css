@@ -783,11 +783,12 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  padding: 0 8px 0 12px;
+  padding: 0 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
+  cursor: default;
 }
 
 .asset-folder-open {
@@ -797,9 +798,10 @@
   align-items: center;
   gap: 8px;
   height: 34px;
-  padding: 0 8px 0 12px;
+  padding: 0 12px;
   color: var(--text);
   text-align: left;
+  cursor: default;
 }
 
 .asset-folder-open:hover {
@@ -815,16 +817,6 @@
 
 .asset-folder-open .asset-name {
   padding: 0;
-}
-
-.asset-name[draggable='true'],
-.asset-folder-open[draggable='true'] {
-  cursor: grab;
-}
-
-.asset-name[draggable='true']:active,
-.asset-folder-open[draggable='true']:active {
-  cursor: grabbing;
 }
 
 .asset-name.is-dragging,
@@ -853,23 +845,6 @@
 
 .asset-rename-input:focus {
   background: color-mix(in srgb, var(--text) 8%, var(--surface));
-}
-
-.asset-rename,
-.asset-copy,
-.asset-del {
-  flex-shrink: 0;
-  padding: 0 10px;
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-}
-
-.asset-rename:hover,
-.asset-copy:hover,
-.asset-del:hover {
-  background: var(--surface);
-  color: var(--text);
 }
 
 .empty-row {
@@ -913,10 +888,7 @@
   text-overflow: ellipsis;
 }
 
-.lib-row-btn,
-.asset-rename,
-.asset-copy,
-.asset-del {
+.lib-row-btn {
   width: 34px;
   padding: 0;
   justify-content: center;
@@ -924,18 +896,12 @@
   align-items: center;
 }
 
-.lib-row-btn .ico,
-.asset-rename .ico,
-.asset-copy .ico,
-.asset-del .ico {
+.lib-row-btn .ico {
   width: 15px;
   height: 15px;
 }
 
-.lib-row-btn:hover .ico,
-.asset-rename:hover .ico,
-.asset-copy:hover .ico,
-.asset-del:hover .ico {
+.lib-row-btn:hover .ico {
   color: var(--text);
 }
 
