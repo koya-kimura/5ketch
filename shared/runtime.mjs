@@ -80,9 +80,9 @@ ${fileTags}
 
 /**
  * @param {SketchMeta} meta
- * @param {{ previewUrl: string }} options
+ * @param {{ previewUrl: string, thumbUrl?: string | null }} options
  */
-export function manifestEntry(meta, { previewUrl }) {
+export function manifestEntry(meta, { previewUrl, thumbUrl = null }) {
   return {
     id: meta.id,
     title: meta.title,
@@ -94,6 +94,7 @@ export function manifestEntry(meta, { previewUrl }) {
     libraries: [...meta.libraries],
     files: [...meta.files],
     previewUrl,
+    thumbUrl,
   };
 }
 

@@ -5,7 +5,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { makeFixture } from './helpers.mjs';
 import { createLocalMiddleware, isAllowedOrigin, isLoopbackAddress, isLoopbackHost } from '../server/local-plugin.mjs';
-import { createSketch, saveSketchMeta } from '../server/store.mjs';
+import { createSketch, saveSketchMeta, saveSketchThumbnail } from '../server/store.mjs';
+import { todayString } from '../shared/validate.mjs';
 
 test('loopback guards accept only local hosts, addresses and origins', () => {
   assert.equal(isLoopbackHost('localhost:5173'), true);
@@ -35,6 +36,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
   const fx = makeFixture();
   const sketch = createSketch(fx.root, { title: 'API Test', date: new Date(2026, 11, 24) });
   saveSketchMeta(fx.root, sketch.meta.id, { public: true, libraries: ['easing'] });
+  saveSketchThumbnail(fx.root, sketch.meta.id, Buffer.from('RIFFxxxxWEBP'));
   const id = sketch.meta.id;
 
   const middleware = createLocalMiddleware(fx.root);
@@ -60,6 +62,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(manifestRes.status, 200);
     const manifest = await manifestRes.json();
     assert.equal(manifest.sketches[0].previewUrl, `sketches/${id}/__preview.html`);
+    assert.equal(manifest.sketches[0].thumbUrl, `sketches/${id}/thumb.webp`);
 
     const previewRes = await fetch(`${base}/sketches/${id}/__preview.html`);
     assert.equal(previewRes.status, 200);
@@ -67,6 +70,12 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.match(previewHtml, /libs\/p5\.min\.js/);
     assert.ok(previewHtml.indexOf('p5.min.js') < previewHtml.indexOf('easing.js'));
     assert.ok(previewHtml.indexOf('easing.js') < previewHtml.indexOf('./sketch.js'));
+
+    const thumbRes = await fetch(`${base}/sketches/${id}/thumb.webp`);
+    assert.equal(thumbRes.status, 200);
+    assert.equal(thumbRes.headers.get('content-type'), 'image/webp');
+    assert.equal(thumbRes.headers.get('access-control-allow-origin'), '*');
+    assert.equal(await thumbRes.text(), 'RIFFxxxxWEBP');
 
     const libRes = await fetch(`${base}/libs/easing.js`);
     assert.equal(libRes.status, 200);
@@ -112,6 +121,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(detailRes.status, 200);
     const detail = await detailRes.json();
     assert.equal(detail.meta.public, true);
+    assert.equal('pinned' in detail.meta, false);
     assert.equal(detail.files['sketch.js'], '// template\nfunction setup() {}\n');
 
     const createdRes = await fetch(`${base}/api/sketches`, {
@@ -121,7 +131,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     });
     assert.equal(createdRes.status, 201);
     const created = await createdRes.json();
-    assert.equal(created.meta.id, '2026-12-24-new-api-sketch');
+    assert.equal(created.meta.id, `${todayString()}-new-api-sketch`);
     assert.equal(created.meta.public, false);
     const newId = created.meta.id;
 
@@ -185,6 +195,56 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     });
     assert.equal(badSave.status, 400);
 
+    // sketch-files picker + add library from a sketch's saved .js file
+    const filesRes = await fetch(`${base}/api/sketch-files`, { headers: localHeaders });
+    assert.equal(filesRes.status, 200);
+    const filesList = await filesRes.json();
+    const newFiles = filesList.sketches.find((s) => s.id === newId);
+    assert.deepEqual(newFiles.files, ['artist.js']);
+    assert.equal((await fetch(`${base}/api/sketch-files`)).status, 403);
+
+    const fromSketch = await fetch(`${base}/api/libs/from-sketch`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ sketchId: newId, file: 'artist.js' }),
+    });
+    assert.equal(fromSketch.status, 201);
+    const fromSketchBody = await fromSketch.json();
+    assert.equal(fromSketchBody.entry.id, 'artist');
+    assert.equal(fromSketchBody.entry.src, 'libs/artist.js');
+    assert.equal(fromSketchBody.updated, false);
+    assert.deepEqual(fromSketchBody.source, { sketchId: newId, file: 'artist.js' });
+    assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'artist.js'), 'utf8'), 'class Helper { v = 2; }\n');
+
+    const updateArtist = await fetch(`${base}/api/sketches/${newId}/files/artist.js`, {
+      method: 'PUT',
+      headers: { ...localHeaders, 'content-type': 'text/plain' },
+      body: 'class Helper { v = 3; }\n',
+    });
+    assert.equal(updateArtist.status, 200);
+    const fromSketchAgain = await fetch(`${base}/api/libs/from-sketch`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ sketchId: newId, file: 'artist.js' }),
+    });
+    assert.equal(fromSketchAgain.status, 200);
+    const againBody = await fromSketchAgain.json();
+    assert.equal(againBody.updated, true);
+    assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'artist.js'), 'utf8'), 'class Helper { v = 3; }\n');
+
+    const badFromSketch = await fetch(`${base}/api/libs/from-sketch`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ sketchId: '../evil', file: 'artist.js' }),
+    });
+    assert.equal(badFromSketch.status, 400);
+    const missingFromSketch = await fetch(`${base}/api/libs/from-sketch`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ sketchId: newId, file: 'missing.js' }),
+    });
+    assert.equal(missingFromSketch.status, 404);
+
     // libraries API
     const libUpload = await fetch(`${base}/api/libs`, {
       method: 'POST',
@@ -211,7 +271,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     const registry = await registryRes.json();
     assert.deepEqual(
       registry.libraries.map((l) => l.id),
-      ['p5', 'p5-sound', 'easing', 'my-helper', 'util'],
+      ['p5', 'p5-sound', 'easing', 'artist', 'my-helper', 'util'],
     );
     assert.equal(
       (await fetch(`${base}/api/libs/p5`, { method: 'DELETE', headers: localHeaders })).status,

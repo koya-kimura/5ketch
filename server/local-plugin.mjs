@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   LIMITS,
   StoreError,
+  addLibraryFromSketch,
   addLocalLibrary,
   addRemoteLibrary,
   buildManifest,
@@ -13,6 +14,7 @@ import {
   deleteSketch,
   deleteSketchFile,
   getSketchDetail,
+  listSketchFiles,
   readRegistry,
   removeLibrary,
   renameSketchFile,
@@ -278,6 +280,12 @@ export function createLocalMiddleware(root) {
           .map(decodeSegment); // ['api', ...]
         const route = segments.slice(1);
 
+        // /api/sketch-files — picker source for "add library from sketch"
+        if (route.length === 1 && route[0] === 'sketch-files' && method === 'GET') {
+          sendJson(res, 200, { sketches: listSketchFiles(root) });
+          return;
+        }
+
         // /api/sketches
         if (route.length === 1 && route[0] === 'sketches') {
           if (method === 'POST') {
@@ -307,6 +315,16 @@ export function createLocalMiddleware(root) {
             const body = await readJson(req);
             const result = addRemoteLibrary(root, body.url, typeof body.name === 'string' ? body.name : '');
             sendJson(res, 201, result);
+            return;
+          }
+          if (route.length === 2 && route[1] === 'from-sketch' && method === 'POST') {
+            const body = await readJson(req);
+            const result = addLibraryFromSketch(
+              root,
+              typeof body.sketchId === 'string' ? body.sketchId : '',
+              typeof body.file === 'string' ? body.file : '',
+            );
+            sendJson(res, result.updated ? 200 : 201, result);
             return;
           }
           if (route.length === 2 && method === 'DELETE') {
@@ -426,6 +444,10 @@ export function createLocalMiddleware(root) {
           res.setHeader('Cache-Control', 'no-store');
           res.setHeader('X-Content-Type-Options', 'nosniff');
           res.end(headOnly ? undefined : html);
+          return;
+        }
+        if (segments.length === 3 && isSketchId(segments[1]) && segments[2] === 'thumb.webp') {
+          sendStaticFile(root, res, ['sketches', segments[1], 'thumb.webp'], headOnly);
           return;
         }
         if (segments.length === 3 && isSketchId(segments[1]) && isCodeFileName(segments[2])) {

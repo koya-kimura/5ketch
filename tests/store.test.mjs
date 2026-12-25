@@ -5,6 +5,7 @@ import path from 'node:path';
 import { makeFixture } from './helpers.mjs';
 import {
   StoreError,
+  addLibraryFromSketch,
   addLocalLibrary,
   addRemoteLibrary,
   buildManifest,
@@ -15,7 +16,9 @@ import {
   deleteSketch,
   deleteSketchFile,
   getSketchDetail,
+  hasSketchThumbnail,
   listAssets,
+  listSketchFiles,
   listSketchIds,
   readRegistry,
   readSketchMeta,
@@ -24,6 +27,7 @@ import {
   resolveInside,
   saveSketchFile,
   saveSketchMeta,
+  saveSketchThumbnail,
   uploadAsset,
 } from '../server/store.mjs';
 
@@ -123,6 +127,7 @@ test('metadata updates own id/files and filter unknown libraries', () => {
     assert.equal(updated.license, 'MIT');
     assert.equal(updated.public, true);
     assert.equal(updated.showCode, false);
+    assert.equal('pinned' in updated, false);
     assert.deepEqual(updated.libraries, ['easing', 'p5-sound']);
     assert.deepEqual(updated.files, ['sketch.js', 'helper.js']);
     assert.deepEqual(readSketchMeta(fx.root, id), updated);
@@ -269,6 +274,88 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
   }
 });
 
+test('sketch files list + add library from a sketch JS file', () => {
+  const fx = makeFixture();
+  try {
+    const source = createSketch(fx.root, { title: 'Lib Source', date: new Date(2026, 11, 23) });
+    const sourceId = source.meta.id;
+    createSketchFile(fx.root, sourceId, { name: 'helpers.js', content: 'class Helpers { v = 1; }\n' });
+    const other = createSketch(fx.root, { title: 'Other Work', date: new Date(2026, 11, 24) });
+
+    const groups = listSketchFiles(fx.root);
+    assert.deepEqual(
+      groups.map((g) => [g.id, g.files]),
+      [
+        [other.meta.id, ['sketch.js']],
+        [sourceId, ['sketch.js', 'helpers.js']],
+      ],
+    );
+    assert.equal(groups[1].title, 'Lib Source');
+
+    const added = addLibraryFromSketch(fx.root, sourceId, 'helpers.js');
+    assert.equal(added.updated, false);
+    assert.equal(added.entry.id, 'helpers');
+    assert.equal(added.entry.name, 'helpers.js');
+    assert.equal(added.entry.src, 'libs/helpers.js');
+    assert.deepEqual(added.source, { sketchId: sourceId, file: 'helpers.js' });
+    assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'helpers.js'), 'utf8'), 'class Helpers { v = 1; }\n');
+    assert.equal(readRegistry(fx.root).libraries.filter((l) => l.id === 'helpers').length, 1);
+
+    // Editing the sketch tab and adding it again updates the registered library content.
+    saveSketchFile(fx.root, sourceId, 'helpers.js', 'class Helpers { v = 2; }\n');
+    const updated = addLibraryFromSketch(fx.root, sourceId, 'helpers.js');
+    assert.equal(updated.updated, true);
+    assert.equal(updated.entry.id, 'helpers');
+    assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'helpers.js'), 'utf8'), 'class Helpers { v = 2; }\n');
+    assert.equal(readRegistry(fx.root).libraries.filter((l) => l.id === 'helpers').length, 1);
+
+    expectStoreError(() => addLibraryFromSketch(fx.root, '../evil', 'sketch.js'), 'BAD_SKETCH_ID');
+    expectStoreError(() => addLibraryFromSketch(fx.root, sourceId, '../sketch.js'), 'BAD_FILE_NAME');
+    expectStoreError(() => addLibraryFromSketch(fx.root, sourceId, 'missing.js'), 'FILE_NOT_FOUND');
+    createSketchFile(fx.root, sourceId, { name: 'p5.min.js', content: '// not p5\n' });
+    expectStoreError(() => addLibraryFromSketch(fx.root, sourceId, 'p5.min.js'), 'RESERVED_NAME');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('thumbnails: save WebP, expose thumbUrl in dev/public manifests only when present', () => {
+  const fx = makeFixture();
+  try {
+    const pub = createSketch(fx.root, { title: 'Public Thumb', date: new Date(2026, 11, 20) });
+    saveSketchMeta(fx.root, pub.meta.id, { public: true });
+    const draft = createSketch(fx.root, { title: 'Draft Thumb', date: new Date(2026, 11, 21) });
+    assert.equal(hasSketchThumbnail(fx.root, pub.meta.id), false);
+    assert.equal(buildManifest(fx.root, { mode: 'dev' }).sketches.find((s) => s.id === pub.meta.id).thumbUrl, null);
+
+    const bytes = Buffer.from('RIFFxxxxWEBP');
+    const saved = saveSketchThumbnail(fx.root, pub.meta.id, bytes);
+    assert.equal(saved.path, `sketches/${pub.meta.id}/thumb.webp`);
+    assert.equal(saved.size, bytes.length);
+    assert.equal(hasSketchThumbnail(fx.root, pub.meta.id), true);
+    assert.equal(fs.readFileSync(path.join(fx.root, 'sketches', pub.meta.id, 'thumb.webp'), 'utf8'), 'RIFFxxxxWEBP');
+
+    const dev = buildManifest(fx.root, { mode: 'dev' });
+    assert.equal(dev.sketches.find((s) => s.id === pub.meta.id).thumbUrl, `sketches/${pub.meta.id}/thumb.webp`);
+    assert.equal(dev.sketches.find((s) => s.id === draft.meta.id).thumbUrl, null);
+    const pubManifest = buildManifest(fx.root, { mode: 'public' });
+    assert.equal(pubManifest.sketches.length, 1);
+    assert.equal(pubManifest.sketches[0].thumbUrl, `sketches/${pub.meta.id}/thumb.webp`);
+
+    // A private thumbnail may exist locally but must never enter the public manifest.
+    saveSketchThumbnail(fx.root, draft.meta.id, bytes);
+    assert.equal(buildManifest(fx.root, { mode: 'dev' }).sketches.find((s) => s.id === draft.meta.id).thumbUrl, `sketches/${draft.meta.id}/thumb.webp`);
+    assert.equal(JSON.stringify(buildManifest(fx.root, { mode: 'public' })).includes(draft.meta.id), false);
+
+    expectStoreError(() => saveSketchThumbnail(fx.root, '../evil', bytes), 'BAD_SKETCH_ID');
+    expectStoreError(() => saveSketchThumbnail(fx.root, pub.meta.id, Buffer.alloc(0)), 'EMPTY_FILE');
+    expectStoreError(() => saveSketchThumbnail(fx.root, pub.meta.id, Buffer.alloc(2_000_001)), 'TOO_LARGE');
+    expectStoreError(() => saveSketchThumbnail(fx.root, 'missing-sketch', bytes), 'SKETCH_NOT_FOUND');
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test('manifest includes drafts only in dev mode; public mode is sorted newest first', () => {
   const fx = makeFixture();
   try {
@@ -288,6 +375,7 @@ test('manifest includes drafts only in dev mode; public mode is sorted newest fi
     assert.equal(dev.sketches[0].previewUrl, 'sketches/2026-12-25-newest/__preview.html');
     const draftEntry = dev.sketches.find((s) => s.id === draft.meta.id);
     assert.equal(draftEntry.public, false);
+    assert.equal(draftEntry.thumbUrl, null);
     assert.equal(draftEntry.previewUrl, `sketches/${draft.meta.id}/__preview.html`);
 
     const pubManifest = buildManifest(fx.root, { mode: 'public' });

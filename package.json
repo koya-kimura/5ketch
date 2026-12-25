@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run test",
     "new": "node scripts/new-sketch.mjs",
-    "vendor:p5": "node scripts/vendor-p5.mjs"
+    "vendor:p5": "node scripts/vendor-p5.mjs",
+    "thumbnails": "node scripts/capture-thumbnails.mjs"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -24,8 +25,10 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.5",
+    "@fontsource-variable/jost": "^5.3.1",
     "@lezer/highlight": "^1.2.5",
     "p5": "1.11.13",
+    "playwright": "^1.65.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }

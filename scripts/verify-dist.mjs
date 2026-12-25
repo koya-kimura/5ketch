@@ -104,9 +104,16 @@ for (const meta of metas.filter((item) => item.public)) {
   }
   if (fs.existsSync(path.join(dir, 'sketch.json'))) fail(`sketch.json must not be copied: ${meta.id}`);
 
+  const manifestSketch = (manifest.sketches || []).find((item) => item.id === meta.id);
+  const expectedThumb = `sketches/${meta.id}/thumb.webp`;
+  const hasThumb = manifestSketch?.thumbUrl === expectedThumb;
+  if (hasThumb && !fs.existsSync(path.join(dir, 'thumb.webp'))) {
+    fail(`missing thumbnail in dist: ${expectedThumb}`);
+  }
   const allowed = new Set([
     'index.html',
     ...meta.files,
+    ...(hasThumb ? ['thumb.webp'] : []),
   ]);
   for (const file of walkFiles(dir)) {
     const rel = path.relative(dir, file).split(path.sep).join('/');
@@ -135,6 +142,11 @@ const appForbidden = [
   'EditorView',
   'createSketch',
   'uploadAsset',
+  'addLibraryFromSketch',
+  'listSketchFiles',
+  '/api/sketch-files',
+  '/api/libs/from-sketch',
+  'quick-pick',
 ];
 for (const file of appSurfaces) {
   if (!fs.existsSync(file)) continue;

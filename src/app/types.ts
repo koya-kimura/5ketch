@@ -12,6 +12,7 @@ export interface SketchMeta {
 
 export interface SketchSummary extends SketchMeta {
   previewUrl: string;
+  thumbUrl: string | null;
 }
 
 export interface Manifest {
@@ -41,6 +42,12 @@ export interface LibraryEntry {
 
 export interface Registry {
   libraries: LibraryEntry[];
+}
+
+export interface SketchFileGroup {
+  id: string;
+  title: string;
+  files: string[];
 }
 
 export interface View {

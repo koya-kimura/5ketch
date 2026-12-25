@@ -100,6 +100,7 @@ test('normalizeMeta coerces untrusted metadata safely', () => {
   assert.equal(meta.license, 'ARR');
   assert.equal(meta.public, false); // the string "false" must not become true
   assert.equal(meta.showCode, true); // non-boolean is ignored; showCode defaults to true
+  assert.equal('pinned' in meta, false); // removed concept: unknown fields are ignored
   assert.equal(normalizeMeta({ showCode: false }, { id: 'ab' }).showCode, false);
   assert.deepEqual(meta.libraries, ['easing']);
   assert.deepEqual(meta.files, ['sketch.js', 'helper.js']);

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { manifestEntry, renderRuntimeHtml, runtimeLibs, sortManifest } from '../shared/runtime.mjs';
-import { listAssets, listSketchIds, readRegistry, readSketchMeta } from '../server/store.mjs';
+import { hasSketchThumbnail, listAssets, listSketchIds, readRegistry, readSketchMeta } from '../server/store.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -37,6 +37,7 @@ const privateCount = metas.length - publicMetas.length;
 /** @type {Map<string, string>} */
 const libsToCopy = new Map();
 const manifestSketches = [];
+let thumbCount = 0;
 
 for (const meta of publicMetas) {
   const libs = runtimeLibs(registry, meta.libraries);
@@ -68,7 +69,19 @@ for (const meta of publicMetas) {
     renderRuntimeHtml({ title: meta.title, libraries: libs, files: meta.files }),
   );
 
-  manifestSketches.push(manifestEntry(meta, { previewUrl: `sketches/${meta.id}/index.html` }));
+  const hasThumb = hasSketchThumbnail(root, meta.id);
+  if (hasThumb) {
+    const thumbData = readRegular(path.join(root, 'sketches', meta.id, 'thumb.webp'), `thumbnail ${meta.id}`);
+    fs.writeFileSync(path.join(outDir, 'thumb.webp'), thumbData);
+    thumbCount += 1;
+  }
+
+  manifestSketches.push(
+    manifestEntry(meta, {
+      previewUrl: `sketches/${meta.id}/index.html`,
+      thumbUrl: hasThumb ? `sketches/${meta.id}/thumb.webp` : null,
+    }),
+  );
 }
 
 if (libsToCopy.size > 0) fs.mkdirSync(path.join(dist, 'libs'), { recursive: true });
@@ -83,5 +96,5 @@ fs.writeFileSync(
 );
 
 console.log(
-  `[build-static] public=${publicMetas.length} private-excluded=${privateCount} libs=${libsToCopy.size}`,
+  `[build-static] public=${publicMetas.length} private-excluded=${privateCount} libs=${libsToCopy.size} thumbs=${thumbCount}/${publicMetas.length}`,
 );
