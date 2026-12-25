@@ -92,6 +92,18 @@
   touch-action: none;
 }
 
+.pane-resizer::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 3px;
+  background: transparent;
+  pointer-events: none;
+}
+
 .pane-resizer::after {
   content: '';
   position: absolute;
@@ -108,6 +120,12 @@
   background: var(--signal);
 }
 
+.pane-resizer:hover::before,
+.pane-resizer:focus-visible::before,
+.pane-resizer.is-dragging::before {
+  background: var(--signal);
+}
+
 .console-resizer {
   position: relative;
   z-index: 3;
@@ -116,6 +134,18 @@
   background: var(--border);
   cursor: row-resize;
   touch-action: none;
+}
+
+.console-resizer::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 3px;
+  background: transparent;
+  pointer-events: none;
 }
 
 .console-resizer::after {
@@ -131,6 +161,12 @@
 .console-resizer:hover,
 .console-resizer:focus-visible,
 .console-resizer.is-dragging {
+  background: var(--signal);
+}
+
+.console-resizer:hover::before,
+.console-resizer:focus-visible::before,
+.console-resizer.is-dragging::before {
   background: var(--signal);
 }
 
@@ -199,6 +235,15 @@ body.is-resizing-console iframe {
     left: 0;
     right: 0;
     cursor: row-resize;
+  }
+
+  .pane-resizer::before {
+    top: -1px;
+    bottom: -1px;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 3px;
   }
 }
 
