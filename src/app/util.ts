@@ -105,7 +105,7 @@ export function createErrorView(message: string): View {
     el(
       'header',
       { class: 'header' },
-      el('div', { class: 'header-group left' }, el('a', { class: 'brand', href: '#/' }, '5KETCH')),
+      el('div', { class: 'header-group left' }, el('button', { class: 'brand', type: 'button', onclick: () => { location.hash = '#/'; } }, '5KETCH')),
     ),
     el(
       'main',
@@ -115,7 +115,7 @@ export function createErrorView(message: string): View {
         { class: 'message-view' },
         el('div', {}, message),
         el('button', { class: 'h-btn', type: 'button', onclick: () => location.reload() }, 'RELOAD'),
-        el('a', { class: 'h-btn', href: '#/' }, '← GRID'),
+        el('button', { class: 'h-btn', type: 'button', onclick: () => { location.hash = '#/'; } }, '← GRID'),
       ),
     ),
   );

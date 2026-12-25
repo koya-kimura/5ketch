@@ -13,8 +13,8 @@ export interface ViewerOptions {
 export function mountViewer({ sketch, local = false, onCaptureThumbnail }: ViewerOptions): View {
   if (!sketch) {
     const back = el(
-      'a',
-      { class: 'h-btn icon-btn', href: '#/', 'aria-label': 'Back to gallery' },
+      'button',
+      { class: 'h-btn icon-btn', type: 'button', 'aria-label': 'Back to gallery', onclick: () => { location.hash = '#/'; } },
       icon('back', 18),
     );
     const header = el(
@@ -26,7 +26,7 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
       'div',
       { class: 'message-view' },
       el('div', {}, 'NO SUCH SKETCH'),
-      el('a', { class: 'h-btn icon-btn', href: '#/', 'aria-label': 'Back to gallery' }, icon('back', 18)),
+      el('button', { class: 'h-btn icon-btn', type: 'button', 'aria-label': 'Back to gallery', onclick: () => { location.hash = '#/'; } }, icon('back', 18)),
     );
     return {
       el: el('div', {}, header, el('main', { class: 'workspace' }, body)),
@@ -39,8 +39,8 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
     'div',
     { class: 'header-group left' },
     el(
-      'a',
-      { class: 'h-btn icon-btn', href: '#/', 'aria-label': 'Back to gallery' },
+      'button',
+      { class: 'h-btn icon-btn', type: 'button', 'aria-label': 'Back to gallery', onclick: () => { location.hash = '#/'; } },
       icon('back', 18),
     ),
     el('span', { class: 'header-title' }, current.title),
@@ -146,11 +146,14 @@ export function mountViewer({ sketch, local = false, onCaptureThumbnail }: Viewe
   if (local) {
     right.append(
       el(
-        'a',
+        'button',
         {
           class: 'h-btn icon-btn accent-outline',
-          href: `#/edit/${encodeURIComponent(current.id)}`,
+          type: 'button',
           'aria-label': 'Open in editor',
+          onclick: () => {
+            location.hash = `#/edit/${encodeURIComponent(current.id)}`;
+          },
         },
         icon('edit', 18),
       ),

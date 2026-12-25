@@ -98,6 +98,7 @@ Node は 24（`.nvmrc`、`>=22.12`）。依存追加は lockfile 更新のため
 - 余白（レイアウトの gap）・角丸・影は使わない。罫線・枠は最小限（残すのは右ドロワー / コードパネルの左 1px 線、チェックボックスの枠、ギャラリーの円枠のみ）。ラベルは短い英字中心。操作アイコン（パネル切替・戻る・閉じる・追加・再生・検索・編集・削除など）はすべて SVG。Jost Variable（`@fontsource-variable/jost`）をアプリ全体のフォントにし、和文はシステムフォントへフォールバックする。
 - 色は必ず CSS 変数（`--bg --surface --border --text --muted --accent --accent-text --signal --signal-text --syn-kw --syn-fn --syn-str --syn-num --syn-com`）。新しい色をハードコードしない。iframe 内のスケッチ背景 `#000` は例外。配色は **白地・黒文字・固定シグナル `--signal: #0f0` / `--signal-text: #000`** で固定し、カラーピッカーやテーマ保存（`localStorage`）は持たない（`theme.ts` は削除済み）。
 - ネイティブのツールチップは使わない（UI 要素・iframe に `title` 属性を付けない。アクセシブル名は `aria-label` を使う。`<title>` とデータの `title` フィールドは可）。
+- アプリ内の画面遷移（戻る・編集を開くなど）は `<a href="#...">` を使わず、`button` の `click` で `location.hash` を更新する（ホバー時にブラウザ左下へリンク先 URL を出さないため）。
 - UI テキストは日本語にしない（プロトタイプ同様の短い英字）。ドキュメントは日本語。`src/app/icons.ts` は SVG アイコン集（close / settings / library / files / meta / code / plus / back / copy / trash / edit / upload / search / camera）で、`icon(name, size)` は `<svg class="ico">` を返す。漢字フォントアイコンは廃止。`.ico` は `--ico-size` でサイズ指定。ギャラリーの NEW ボールは `+` SVG を `#0f0` で表示する。
 - **ギャラリーの初期画面は Boids 円形シーン**（静的グリッド画面なし・落下モーションなし）。`gallery.ts` はマウント時に自動で `startBoids()` し、全作品 + ローカルの NEW ボール5個を Boids ボディとして動かし続ける。`Space` のたびに現在の `SIZE` のまま新しいランダムな位置・速度で再シードする。重力・床・左右の壁・硬い円衝突・線分コリジョンはない。
 - **円形マスク**: `.grid-card` は `clip-path: circle(40% at 50% 50%)`（箱の 80% 直径）。`gallery-boids.ts` の `CIRCLE_MASK_RATIO = 0.8` と対応し、`gallery.ts` は transform の translate のみを毎フレーム反映する（回転なし）。

@@ -332,8 +332,15 @@ export async function createStudio(sketchId: string): Promise<View> {
       'div',
       { class: 'header-group left' },
       el(
-        'a',
-        { class: 'h-btn icon-btn', href: '#/', 'aria-label': 'Back to gallery' },
+        'button',
+        {
+          class: 'h-btn icon-btn',
+          type: 'button',
+          'aria-label': 'Back to gallery',
+          onclick: () => {
+            location.hash = '#/';
+          },
+        },
         icon('back', 18),
       ),
       titleBox,
