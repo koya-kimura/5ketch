@@ -386,6 +386,21 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(againBody.entry.version, '0.1.1');
     assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'artist.js'), 'utf8'), 'class Helper { v = 3; }\n');
 
+    await fetch(`${base}/api/sketches/${newId}/files/artist.js`, {
+      method: 'PUT',
+      headers: { ...localHeaders, 'content-type': 'text/plain' },
+      body: 'class Helper { v = 4; }\n',
+    });
+    const fromSketchMinor = await fetch(`${base}/api/libs/from-sketch`, {
+      method: 'POST',
+      headers: { ...localHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ sketchId: newId, file: 'artist.js', bump: 'minor' }),
+    });
+    assert.equal(fromSketchMinor.status, 200);
+    const minorBody = await fromSketchMinor.json();
+    assert.equal(minorBody.entry.version, '0.2.0');
+    assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'history', 'artist', '0.2.0.js'), 'utf8'), 'class Helper { v = 4; }\n');
+
     const badFromSketch = await fetch(`${base}/api/libs/from-sketch`, {
       method: 'POST',
       headers: { ...localHeaders, 'content-type': 'application/json' },
@@ -446,6 +461,42 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'history', 'my-helper', '0.1.0.js')), true);
     assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'history', 'my-helper', '0.1.1.js')), true);
     assert.equal((await fetch(`${base}/libs/history/my-helper/0.1.0.js`)).status, 404);
+
+    const libMinor = await fetch(`${base}/api/libs`, {
+      method: 'POST',
+      headers: {
+        ...localHeaders,
+        'content-type': 'application/octet-stream',
+        'x-filename': encodeURIComponent('My Helper.js'),
+        'x-bump': 'minor',
+      },
+      body: 'class MyHelper { v = 3; }\n',
+    });
+    assert.equal(libMinor.status, 200);
+    assert.equal((await libMinor.json()).entry.version, '0.2.0');
+    const libMajor = await fetch(`${base}/api/libs`, {
+      method: 'POST',
+      headers: {
+        ...localHeaders,
+        'content-type': 'application/octet-stream',
+        'x-filename': encodeURIComponent('My Helper.js'),
+        'x-bump': 'major',
+      },
+      body: 'class MyHelper { v = 4; }\n',
+    });
+    assert.equal(libMajor.status, 200);
+    assert.equal((await libMajor.json()).entry.version, '1.0.0');
+    const libBadBump = await fetch(`${base}/api/libs`, {
+      method: 'POST',
+      headers: {
+        ...localHeaders,
+        'content-type': 'application/octet-stream',
+        'x-filename': encodeURIComponent('My Helper.js'),
+        'x-bump': 'nope',
+      },
+      body: 'class MyHelper { v = 5; }\n',
+    });
+    assert.equal(libBadBump.status, 400);
 
     const setVersionRes = await fetch(`${base}/api/libs/my-helper/version`, {
       method: 'PUT',

@@ -16,12 +16,26 @@ export interface PromptModalOptions {
   cancelLabel?: string;
 }
 
+export interface ChoiceModalOption {
+  value: string;
+  label: string;
+  primary?: boolean;
+}
+
+export interface ChoiceModalOptions {
+  title: string;
+  message: string;
+  choices: ChoiceModalOption[];
+  cancelLabel?: string;
+}
+
 interface ModalOptions {
   title: string;
   message?: string;
-  confirmLabel: string;
+  confirmLabel?: string;
   cancelLabel: string;
   input?: { initialValue: string; placeholder: string };
+  choices?: ChoiceModalOption[];
 }
 
 function openModal(options: ModalOptions): Promise<boolean | string | null> {
@@ -42,7 +56,27 @@ function openModal(options: ModalOptions): Promise<boolean | string | null> {
     if (input) input.value = options.input!.initialValue;
 
     const cancelBtn = el('button', { class: 'modal-btn', type: 'button' }, options.cancelLabel);
-    const confirmBtn = el('button', { class: 'modal-btn primary', type: 'button' }, options.confirmLabel);
+    const confirmBtn =
+      options.choices || !options.confirmLabel
+        ? null
+        : el('button', { class: 'modal-btn primary', type: 'button' }, options.confirmLabel);
+    const choiceButtons: Array<{ button: HTMLButtonElement; value: string }> = [];
+    for (const choice of options.choices || []) {
+      const button = el(
+        'button',
+        { class: `modal-btn${choice.primary ? ' primary' : ''}`, type: 'button' },
+        choice.label,
+      );
+      button.addEventListener('click', () => finish(choice.value));
+      choiceButtons.push({ button, value: choice.value });
+    }
+    const actions = el(
+      'div',
+      { class: 'modal-actions' },
+      cancelBtn,
+      ...(confirmBtn ? [confirmBtn] : []),
+      ...choiceButtons.map((item) => item.button),
+    );
     const panel = el(
       'div',
       {
@@ -55,10 +89,15 @@ function openModal(options: ModalOptions): Promise<boolean | string | null> {
       el('div', { class: 'modal-title', id: 'modal-title' }, options.title),
       options.message ? el('p', { class: 'modal-message', id: 'modal-message' }, options.message) : null,
       input,
-      el('div', { class: 'modal-actions' }, cancelBtn, confirmBtn),
+      actions,
     );
     const backdrop = el('div', { class: 'modal-backdrop' }, panel);
-    const focusables: HTMLElement[] = [...(input ? [input] : []), cancelBtn, confirmBtn];
+    const focusables: HTMLElement[] = [
+      ...(input ? [input] : []),
+      cancelBtn,
+      ...(confirmBtn ? [confirmBtn] : []),
+      ...choiceButtons.map((item) => item.button),
+    ];
 
     const cleanup = (): void => {
       window.removeEventListener('keydown', onKeyDown, true);
@@ -73,6 +112,8 @@ function openModal(options: ModalOptions): Promise<boolean | string | null> {
       resolve(value);
     };
 
+    const cancelled = (): null | false => (input || options.choices ? null : false);
+
     const submit = (): void => {
       if (input) finish(input.value);
       else finish(true);
@@ -82,7 +123,7 @@ function openModal(options: ModalOptions): Promise<boolean | string | null> {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        finish(input ? null : false);
+        finish(cancelled());
         return;
       }
       if (event.key === 'Tab') {
@@ -99,25 +140,27 @@ function openModal(options: ModalOptions): Promise<boolean | string | null> {
         submit();
         return;
       }
-      if (event.key === 'Enter' && document.activeElement === confirmBtn) {
+      if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) {
         event.preventDefault();
         event.stopPropagation();
-        submit();
+        event.target.click();
         return;
       }
       event.stopPropagation();
     };
 
-    cancelBtn.addEventListener('click', () => finish(input ? null : false));
-    confirmBtn.addEventListener('click', submit);
+    cancelBtn.addEventListener('click', () => finish(cancelled()));
+    confirmBtn?.addEventListener('click', submit);
     backdrop.addEventListener('pointerdown', (event) => {
-      if (event.target === backdrop) finish(input ? null : false);
+      if (event.target === backdrop) finish(cancelled());
     });
     window.addEventListener('keydown', onKeyDown, true);
     document.body.append(backdrop);
     if (input) {
       input.focus();
       input.select();
+    } else if (choiceButtons.length > 0) {
+      (choiceButtons.find((item) => item.button.classList.contains('primary')) || choiceButtons[0]).button.focus();
     } else {
       cancelBtn.focus();
     }
@@ -151,5 +194,16 @@ export async function showPromptModal({
     cancelLabel,
     input: { initialValue, placeholder },
   });
+  return typeof result === 'string' ? result : null;
+}
+
+/** Minimal local choice dialog styled to match the studio. Resolves to the chosen value or null. */
+export async function showChoiceModal({
+  title,
+  message,
+  choices,
+  cancelLabel = 'CANCEL',
+}: ChoiceModalOptions): Promise<string | null> {
+  const result = await openModal({ title, message, choices, cancelLabel });
   return typeof result === 'string' ? result : null;
 }

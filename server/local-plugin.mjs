@@ -313,8 +313,9 @@ export function createLocalMiddleware(root) {
             }
             if (method === 'POST') {
               const originalName = decodeHeader(req.headers['x-filename']);
+              const bump = req.headers['x-bump'] ? decodeHeader(req.headers['x-bump']) : 'patch';
               const buffer = await readBody(req, LIMITS.libBytes);
-              const result = addLocalLibrary(root, originalName, buffer);
+              const result = addLocalLibrary(root, originalName, buffer, bump);
               sendJson(res, result.updated ? 200 : 201, result);
               return;
             }
@@ -331,6 +332,7 @@ export function createLocalMiddleware(root) {
               root,
               typeof body.sketchId === 'string' ? body.sketchId : '',
               typeof body.file === 'string' ? body.file : '',
+              body.bump === undefined ? 'patch' : body.bump,
             );
             sendJson(res, result.updated ? 200 : 201, result);
             return;

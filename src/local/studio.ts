@@ -46,6 +46,7 @@ import { LICENSES } from '../../shared/licenses.mjs';
 import {
   assetBaseName,
   assetParent,
+  bumpLibVersion,
   findLibraryByFileName,
   isCodeFileName,
   isLibVersion,
@@ -61,7 +62,7 @@ import type { AssetInfo, AssetUsage, LibraryEntry, LocalPanel, SketchMeta, View 
 import { copyToClipboard, createSketchFrame, el, previewUrl, showToast } from '../app/util';
 import '../styles/studio.css';
 import { api, errorText } from './api';
-import { showConfirmModal, showPromptModal } from './modal';
+import { showChoiceModal, showConfirmModal, showPromptModal } from './modal';
 import { createConsolePanel } from './console-panel';
 import {
   editorTheme,
@@ -1263,6 +1264,25 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
   }
 
+  type LibraryBump = 'patch' | 'minor' | 'major';
+
+  async function askLibraryBump(entry: LibraryEntry): Promise<LibraryBump | null> {
+    const current = normalizeLibVersion(entry.version);
+    const patch = bumpLibVersion(current, 'patch');
+    const minor = bumpLibVersion(current, 'minor');
+    const major = bumpLibVersion(current, 'major');
+    const chosen = await showChoiceModal({
+      title: 'UPDATE LIBRARY',
+      message: `${entry.name} has changes. Current version: v${current}.\nChoose the next version:\nPATCH → v${patch}\nMINOR → v${minor}\nMAJOR → v${major}`,
+      choices: [
+        { value: 'patch', label: 'PATCH', primary: true },
+        { value: 'minor', label: 'MINOR' },
+        { value: 'major', label: 'MAJOR' },
+      ],
+    });
+    return chosen === 'patch' || chosen === 'minor' || chosen === 'major' ? chosen : null;
+  }
+
   function libraryVersionLabel(entry: LibraryEntry): string {
     return `v${normalizeLibVersion(entry.version)}`;
   }
@@ -1365,13 +1385,35 @@ export async function createStudio(sketchId: string): Promise<View> {
     return panel;
   }
 
-  async function registerLibraryFromSketch(sketchId: string, fileName: string): Promise<boolean> {
+  async function registerLibraryFromSketch(
+    sketchId: string,
+    fileName: string,
+    bump?: LibraryBump,
+  ): Promise<boolean> {
     try {
       if (sketchId === id && filesDirty()) {
         const savedOk = await saveAll();
         if (!savedOk) return false;
       }
-      const res = await api.addLibraryFromSketch(sketchId, fileName);
+      let bumpChoice: LibraryBump = bump ?? 'patch';
+      if (!bump) {
+        const existing = findLibraryByFileName(registry, sanitizeLibFileName(fileName));
+        if (existing && !existing.builtin && sketchId === id) {
+          const incoming = buffers[fileName] ?? '';
+          let current: string | null = null;
+          try {
+            current = await fetchLibrarySourceText(existing);
+          } catch {
+            current = null;
+          }
+          if (current !== null && incoming !== current) {
+            const choice = await askLibraryBump(existing);
+            if (!choice) return false;
+            bumpChoice = choice;
+          }
+        }
+      }
+      const res = await api.addLibraryFromSketch(sketchId, fileName, bumpChoice);
       registry = res.registry.libraries;
       if (!res.changed) {
         refreshLibsUi();
@@ -1401,9 +1443,34 @@ export async function createStudio(sketchId: string): Promise<View> {
     if (uploaded === 0) showToast('LIB_ERR');
   }
 
-  async function uploadLibraryFile(file: File): Promise<void> {
+  async function uploadLibraryFile(file: File, bump?: LibraryBump): Promise<void> {
+    let bumpChoice: LibraryBump = bump ?? 'patch';
+    if (!bump) {
+      const existing = findLibraryByFileName(registry, sanitizeLibFileName(file.name));
+      if (existing && !existing.builtin) {
+        let incoming: string | null = null;
+        try {
+          incoming = await file.text();
+        } catch {
+          incoming = null;
+        }
+        if (incoming !== null) {
+          let current: string | null = null;
+          try {
+            current = await fetchLibrarySourceText(existing);
+          } catch {
+            current = null;
+          }
+          if (current !== null && incoming !== current) {
+            const choice = await askLibraryBump(existing);
+            if (!choice) return;
+            bumpChoice = choice;
+          }
+        }
+      }
+    }
     try {
-      const res = await api.uploadLibrary(file);
+      const res = await api.uploadLibrary(file, bumpChoice);
       registry = res.registry.libraries;
       if (!res.changed) {
         refreshLibsUi();

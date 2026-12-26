@@ -13,13 +13,14 @@ import {
   ASSET_DEPTH_MAX,
   INITIAL_LIB_VERSION,
   findLibraryByFileName,
-  bumpLibPatchVersion,
+  bumpLibVersion,
   isAllowedAssetName,
   isAssetDirName,
   isCodeFileName,
   isHttpUrl,
   isJsFileName,
   isLibId,
+  isLibBumpType,
   isLibFileName,
   isLibVersion,
   isSketchId,
@@ -794,10 +795,12 @@ export function deleteAssetPath(root, rawPath) {
  * @param {string} root
  * @param {string} originalName
  * @param {Buffer} buffer
+ * @param {'patch' | 'minor' | 'major'} [bump]
  */
-export function addLocalLibrary(root, originalName, buffer) {
+export function addLocalLibrary(root, originalName, buffer, bump = 'patch') {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new StoreError(400, 'EMPTY_FILE', 'Empty upload');
   if (buffer.length > LIMITS.libBytes) throw new StoreError(413, 'TOO_LARGE', 'Library is too large');
+  if (!isLibBumpType(bump)) throw new StoreError(400, 'BAD_BUMP', 'Bump must be patch, minor or major');
   const fileName = sanitizeLibFileName(originalName);
   if (!isLibFileName(fileName)) throw new StoreError(400, 'BAD_FILE_NAME', 'Invalid library file name');
   const registry = readRegistry(root);
@@ -827,7 +830,7 @@ export function addLocalLibrary(root, originalName, buffer) {
     }
     if (current) archiveLibraryVersion(root, existing.id, existing.version, current);
     writeFileAtomic(target, buffer);
-    existing.version = bumpLibPatchVersion(existing.version);
+    existing.version = bumpLibVersion(existing.version, bump);
     archiveLibraryVersion(root, existing.id, existing.version, buffer);
     delete existing.retired;
     writeRegistry(root, registry);
@@ -856,7 +859,7 @@ export function addLocalLibrary(root, originalName, buffer) {
  * @param {string} sketchId
  * @param {string} fileName
  */
-export function addLibraryFromSketch(root, sketchId, fileName) {
+export function addLibraryFromSketch(root, sketchId, fileName, bump = 'patch') {
   if (!isSketchId(sketchId)) throw new StoreError(400, 'BAD_SKETCH_ID', 'Invalid sketch id');
   if (!isCodeFileName(fileName)) throw new StoreError(400, 'BAD_FILE_NAME', 'Invalid code file name');
   const meta = readSketchMeta(root, sketchId);
@@ -873,7 +876,7 @@ export function addLibraryFromSketch(root, sketchId, fileName) {
   if (!stat.isFile()) throw new StoreError(404, 'FILE_NOT_FOUND', `File not found: ${fileName}`);
   if (stat.size > LIMITS.libBytes) throw new StoreError(413, 'TOO_LARGE', 'Library is too large');
   const buffer = fs.readFileSync(file);
-  const result = addLocalLibrary(root, fileName, buffer);
+  const result = addLocalLibrary(root, fileName, buffer, bump);
   return { ...result, source: { sketchId, file: fileName } };
 }
 

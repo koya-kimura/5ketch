@@ -538,6 +538,41 @@ test('sketch-local library copy overrides the shared library at runtime and in m
   }
 });
 
+test('library updates support explicit minor / major bumps and version history', () => {
+  const fx = makeFixture();
+  try {
+    const added = addLocalLibrary(fx.root, 'Bump Lib.js', Buffer.from('class BumpLib { v = 1; }\n'));
+    assert.equal(added.entry.version, '0.1.0');
+    const minor = addLocalLibrary(fx.root, 'Bump Lib.js', Buffer.from('class BumpLib { v = 2; }\n'), 'minor');
+    assert.equal(minor.entry.version, '0.2.0');
+    const major = addLocalLibrary(fx.root, 'Bump Lib.js', Buffer.from('class BumpLib { v = 3; }\n'), 'major');
+    assert.equal(major.entry.version, '1.0.0');
+    assert.equal(readRegistry(fx.root).libraries.find((l) => l.id === 'bump-lib').version, '1.0.0');
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'libs', 'history', 'bump-lib', '0.1.0.js'), 'utf8'),
+      'class BumpLib { v = 1; }\n',
+    );
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'libs', 'history', 'bump-lib', '0.2.0.js'), 'utf8'),
+      'class BumpLib { v = 2; }\n',
+    );
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, 'libs', 'history', 'bump-lib', '1.0.0.js'), 'utf8'),
+      'class BumpLib { v = 3; }\n',
+    );
+    expectStoreError(
+      () => addLocalLibrary(fx.root, 'Bump Lib.js', Buffer.from('class BumpLib { v = 4; }\n'), 'nope'),
+      'BAD_BUMP',
+    );
+    // Same content keeps the explicit version unchanged regardless of bump argument.
+    const same = addLocalLibrary(fx.root, 'Bump Lib.js', Buffer.from('class BumpLib { v = 3; }\n'), 'major');
+    assert.equal(same.changed, false);
+    assert.equal(same.entry.version, '1.0.0');
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test('add library from a sketch JS file', () => {
   const fx = makeFixture();
   try {

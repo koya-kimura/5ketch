@@ -156,12 +156,16 @@ export const api = {
     await request<{ ok: boolean }>('DELETE', `/api/sketches/${enc(id)}`);
   },
 
-  uploadLibrary(file: File): Promise<{ registry: Registry; entry: LibraryEntry; updated: boolean; changed: boolean }> {
+  uploadLibrary(
+    file: File,
+    bump: 'patch' | 'minor' | 'major' = 'patch',
+  ): Promise<{ registry: Registry; entry: LibraryEntry; updated: boolean; changed: boolean }> {
     return request<{ registry: Registry; entry: LibraryEntry; updated: boolean; changed: boolean }>('POST', '/api/libs', {
       body: file,
       headers: {
         'Content-Type': 'application/octet-stream',
         'x-filename': enc(file.name),
+        'x-bump': bump,
       },
     });
   },
@@ -175,11 +179,12 @@ export const api = {
   addLibraryFromSketch(
     sketchId: string,
     file: string,
+    bump: 'patch' | 'minor' | 'major' = 'patch',
   ): Promise<{ registry: Registry; entry: LibraryEntry; updated: boolean; changed: boolean; source: { sketchId: string; file: string } }> {
     return request<{ registry: Registry; entry: LibraryEntry; updated: boolean; changed: boolean; source: { sketchId: string; file: string } }>(
       'POST',
       '/api/libs/from-sketch',
-      { json: { sketchId, file } },
+      { json: { sketchId, file, bump } },
     );
   },
 

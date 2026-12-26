@@ -6,7 +6,9 @@ import {
   isLibId,
   isLibFileName,
   isLibVersion,
+  isLibBumpType,
   normalizeLibVersion,
+  bumpLibVersion,
   bumpLibPatchVersion,
   INITIAL_LIB_VERSION,
   isAssetName,
@@ -169,6 +171,16 @@ test('library versions are MAJOR.MINOR.PATCH with 0.1.0 initial fallback and pat
   assert.equal(bumpLibPatchVersion('0.1.0'), '0.1.1');
   assert.equal(bumpLibPatchVersion('1.2.9'), '1.2.10');
   assert.equal(bumpLibPatchVersion('local'), '0.1.1');
+  assert.equal(bumpLibVersion('0.1.0', 'patch'), '0.1.1');
+  assert.equal(bumpLibVersion('0.1.0', 'minor'), '0.2.0');
+  assert.equal(bumpLibVersion('0.1.0', 'major'), '1.0.0');
+  assert.equal(bumpLibVersion('1.2.3', 'minor'), '1.3.0');
+  assert.equal(bumpLibVersion('1.2.3', 'major'), '2.0.0');
+  assert.equal(bumpLibVersion('1.2.3', 'other'), '1.2.4');
+  assert.equal(isLibBumpType('patch'), true);
+  assert.equal(isLibBumpType('minor'), true);
+  assert.equal(isLibBumpType('major'), true);
+  assert.equal(isLibBumpType('nope'), false);
 });
 
 test('normalizeRegistry keeps p5 first/builtin and validates entries', () => {

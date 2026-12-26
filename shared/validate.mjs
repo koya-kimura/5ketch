@@ -65,14 +65,32 @@ export function normalizeLibVersion(value) {
   return isLibVersion(value) ? value : INITIAL_LIB_VERSION;
 }
 
+/** @param {unknown} value @returns {boolean} */
+export function isLibBumpType(value) {
+  return value === 'patch' || value === 'minor' || value === 'major';
+}
+
+/**
+ * Bump a MAJOR.MINOR.PATCH version by patch / minor / major.
+ * @param {unknown} value
+ * @param {unknown} [kind]
+ * @returns {string}
+ */
+export function bumpLibVersion(value, kind = 'patch') {
+  if (!isLibBumpType(kind)) return bumpLibVersion(value, 'patch');
+  const [major, minor, patch] = normalizeLibVersion(value).split('.').map(Number);
+  if (kind === 'major') return `${major + 1}.0.0`;
+  if (kind === 'minor') return `${major}.${minor + 1}.0`;
+  return `${major}.${minor}.${patch + 1}`;
+}
+
 /**
  * Increment the PATCH component of a MAJOR.MINOR.PATCH version.
  * @param {unknown} value
  * @returns {string}
  */
 export function bumpLibPatchVersion(value) {
-  const [major, minor, patch] = normalizeLibVersion(value).split('.').map(Number);
-  return `${major}.${minor}.${patch + 1}`;
+  return bumpLibVersion(value, 'patch');
 }
 
 /** @param {unknown} value */
