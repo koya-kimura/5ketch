@@ -816,14 +816,34 @@ export async function createStudio(sketchId: string): Promise<View> {
       showToast('LAST_FILE');
       return;
     }
+    const linkedLibraries = registry.filter(
+      (entry) => !entry.builtin && meta.libraries.includes(entry.id) && localLibraryMatchesFile(entry, name),
+    );
     const dirty = fileDirty(name);
     const confirmed = await showConfirmModal({
       title: 'DELETE FILE',
-      message: `Delete ${name}${dirty ? ' with unsaved changes' : ''}? This cannot be undone.`,
+      message: `Delete ${name}${dirty ? ' with unsaved changes' : ''}?${linkedLibraries.length > 0 ? ' This also turns off the library in this sketch.' : ''} This cannot be undone.`,
       confirmLabel: 'DELETE',
     });
     if (!confirmed) return;
-    if (await removeFileTab(name)) showToast(`DELETED: ${name}`);
+    if (!(await removeFileTab(name))) return;
+    if (linkedLibraries.length > 0) {
+      const previousLibraries = [...meta.libraries];
+      const linkedIds = new Set(linkedLibraries.map((entry) => entry.id));
+      meta.libraries = meta.libraries.filter((libId) => !linkedIds.has(libId));
+      refreshLibsUi();
+      updateStatus();
+      const ok = await saveMetaNow();
+      if (!ok) {
+        meta.libraries = previousLibraries;
+        refreshLibsUi();
+        updateStatus();
+        showToast(`DELETED: ${name}`);
+        return;
+      }
+      reloadPreview();
+    }
+    showToast(`DELETED: ${name}`);
   }
 
   /* ------------------------------------------------------------------ *
