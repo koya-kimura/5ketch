@@ -4,22 +4,43 @@
       "id": "p5",
       "name": "p5.js",
       "src": "libs/p5.min.js",
-      "version": "1.11.13",
-      "builtin": true
+      "builtin": true,
+      "version": "1.11.13"
     },
     {
       "id": "p5-sound",
       "name": "p5.sound.js",
       "src": "libs/p5.sound.min.js",
-      "version": "1.0.1",
-      "builtin": false
+      "builtin": false,
+      "version": "1.0.1"
     },
     {
       "id": "easing",
       "name": "Easing.js",
       "src": "libs/easing.js",
-      "version": "1.0.0",
-      "builtin": false
+      "builtin": false,
+      "version": "0.1.0"
+    },
+    {
+      "id": "cycle",
+      "name": "Cycle.js",
+      "src": "libs/Cycle.js",
+      "builtin": false,
+      "version": "0.1.0"
+    },
+    {
+      "id": "palette",
+      "name": "palette.js",
+      "src": "libs/palette.js",
+      "builtin": false,
+      "version": "0.1.0"
+    },
+    {
+      "id": "clock",
+      "name": "clock.js",
+      "src": "libs/clock.js",
+      "builtin": false,
+      "version": "0.1.0"
     }
   ]
 }
