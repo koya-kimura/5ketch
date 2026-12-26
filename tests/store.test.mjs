@@ -396,9 +396,9 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     assert.equal(local.updated, false);
     assert.equal(local.changed, true);
     assert.equal(local.entry.id, 'my-class');
-    assert.equal(local.entry.src, 'libs/My_Class.js');
+    assert.equal(local.entry.src, 'libs/my_class.js');
     assert.equal(local.entry.version, '0.1.0');
-    assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'My_Class.js'), 'utf8'), 'class MyClass {}\n');
+    assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'my_class.js'), 'utf8'), 'class MyClass {}\n');
     assert.equal(
       fs.readFileSync(path.join(fx.root, 'libs', 'history', 'my-class', '0.1.0.js'), 'utf8'),
       'class MyClass {}\n',
@@ -461,7 +461,7 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     assert.ok(html.includes('5ketch:console'));
     assert.deepEqual(srcs, [
       'libs/p5.js', // dev preview: unminified p5 with Friendly Error System
-      'libs/My_Class.js',
+      'libs/my_class.js',
       'https://cdn.example.com/lib/Noise.js',
       `sketches/${id}/sketch.js`,
     ]);
@@ -469,12 +469,12 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     // Used libraries are retired (hidden from the LIB list) but kept for existing sketches.
     const retiredLocal = removeLibrary(fx.root, 'my-class');
     assert.deepEqual({ retired: retiredLocal.retired, usedBy: retiredLocal.usedBy }, { retired: true, usedBy: 1 });
-    assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'My_Class.js')), true);
+    assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'my_class.js')), true);
     assert.deepEqual(readSketchMeta(fx.root, id).libraries, ['my-class', 'noise']);
     const retiredEntry = readRegistry(fx.root).libraries.find((l) => l.id === 'my-class');
     assert.equal(retiredEntry.retired, true);
     assert.equal(retiredEntry.version, '1.2.4');
-    assert.ok(buildRuntimePreviewHtml(fx.root, id).includes('libs/My_Class.js'));
+    assert.ok(buildRuntimePreviewHtml(fx.root, id).includes('libs/my_class.js'));
 
     const retiredRemote = removeLibrary(fx.root, 'noise');
     assert.deepEqual({ retired: retiredRemote.retired, usedBy: retiredRemote.usedBy }, { retired: true, usedBy: 1 });
@@ -588,7 +588,7 @@ test('manifest exposes enabled local library sources without builtin p5 or remot
     const entry = buildManifest(fx.root, { mode: 'public' }).sketches.find((s) => s.id === sketch.meta.id);
     assert.deepEqual(entry.localLibraries, [
       { name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0' },
-      { name: 'My_Lib.js', src: 'libs/My_Lib.js', version: '0.1.0' },
+      { name: 'my_lib.js', src: 'libs/my_lib.js', version: '0.1.0' },
     ]);
     assert.equal(JSON.stringify(entry.localLibraries).includes('p5'), false);
     const draft = createSketch(fx.root, { title: 'Draft Libs', date: new Date(2026, 11, 25) });

@@ -16,15 +16,15 @@
     },
     {
       "id": "easing",
-      "name": "Easing.js",
+      "name": "easing.js",
       "src": "libs/easing.js",
       "builtin": false,
       "version": "0.1.0"
     },
     {
       "id": "cycle",
-      "name": "Cycle.js",
-      "src": "libs/Cycle.js",
+      "name": "cycle.js",
+      "src": "libs/cycle.js",
       "builtin": false,
       "version": "0.1.0"
     },

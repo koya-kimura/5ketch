@@ -100,7 +100,8 @@ test('asset / code / library names are sanitized into URL-safe names', () => {
   assert.equal(sanitizeCodeFileName('../../evil.js'), 'evil.js');
   assert.equal(sanitizeLibFileName('p5.sound.min.js'), 'p5.sound.min.js');
   assert.equal(sanitizeLibFileName('../../evil.js'), 'evil.js');
-  assert.equal(sanitizeLibFileName('My Lib'), 'My_Lib.js');
+  assert.equal(sanitizeLibFileName('My Lib'), 'my_lib.js');
+  assert.equal(sanitizeLibFileName('Easing.JS'), 'easing.js');
   assert.equal(sanitizeLibraryId('Easing.js', new Set()), 'easing');
   assert.equal(sanitizeLibraryId('Easing.js', new Set(['easing'])), 'easing-2');
   assert.equal(sanitizeLibraryId('p5.sound.min.js', new Set()), 'p5-sound-min');

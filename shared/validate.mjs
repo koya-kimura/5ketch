@@ -195,7 +195,7 @@ export function sanitizeCodeFileName(original) {
  */
 export function sanitizeLibFileName(original) {
   const base = String(original || '').split(/[\\/]/).pop() || '';
-  const withoutJs = base.replace(/\.js$/i, '');
+  const withoutJs = base.replace(/\.js$/i, '').toLowerCase();
   let safe = withoutJs
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')

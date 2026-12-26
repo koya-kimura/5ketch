@@ -414,7 +414,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(libResult.entry.id, 'my-helper');
     assert.equal(libResult.entry.version, '0.1.0');
     assert.equal(libResult.changed, true);
-    assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'My_Helper.js')), true);
+    assert.equal(fs.existsSync(path.join(fx.root, 'libs', 'my_helper.js')), true);
 
     const libSame = await fetch(`${base}/api/libs`, {
       method: 'POST',
