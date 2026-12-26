@@ -627,6 +627,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       renderTabs();
       return;
     }
+    const linkedLibraries = linkedLibrariesForFile(oldName);
     try {
       const res = await api.renameFile(id, oldName, name);
       buffers[name] = buffers[oldName] ?? '';
@@ -641,6 +642,22 @@ export async function createStudio(sketchId: string): Promise<View> {
       if (activeFile === oldName) activeFile = name;
       applyFileList(res.meta.files);
       renderTabs();
+      if (linkedLibraries.length > 0) {
+        const previousLibraries = [...meta.libraries];
+        const linkedIds = new Set(linkedLibraries.map((entry) => entry.id));
+        meta.libraries = meta.libraries.filter((libId) => !linkedIds.has(libId));
+        refreshLibsUi();
+        updateStatus();
+        const ok = await saveMetaNow();
+        if (!ok) {
+          meta.libraries = previousLibraries;
+          refreshLibsUi();
+          updateStatus();
+          showToast(`RENAMED: ${name}`);
+          return;
+        }
+        reloadPreview();
+      }
       updateStatus();
       showToast(`RENAMED: ${name}`);
     } catch (error) {
@@ -816,9 +833,7 @@ export async function createStudio(sketchId: string): Promise<View> {
       showToast('LAST_FILE');
       return;
     }
-    const linkedLibraries = registry.filter(
-      (entry) => !entry.builtin && meta.libraries.includes(entry.id) && localLibraryMatchesFile(entry, name),
-    );
+    const linkedLibraries = linkedLibrariesForFile(name);
     if (linkedLibraries.length > 0) {
       let edited = false;
       for (const entry of linkedLibraries) {
@@ -1526,7 +1541,22 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
   }
 
+  function isLocalLibraryEntry(entry: LibraryEntry): boolean {
+    return Boolean(entry.src && entry.src.startsWith('libs/'));
+  }
+
+  function linkedLibrariesForFile(name: string): LibraryEntry[] {
+    return registry.filter(
+      (entry) =>
+        !entry.builtin &&
+        isLocalLibraryEntry(entry) &&
+        meta.libraries.includes(entry.id) &&
+        localLibraryMatchesFile(entry, name),
+    );
+  }
+
   function findLocalLibraryFile(entry: LibraryEntry): string | null {
+    if (!isLocalLibraryEntry(entry)) return null;
     for (const file of meta.files) {
       if (localLibraryMatchesFile(entry, file)) return file;
     }
