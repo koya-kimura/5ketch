@@ -36,7 +36,7 @@ export const editorTheme = EditorView.theme(
       height: '100%',
       color: 'var(--text)',
       backgroundColor: 'transparent',
-      fontSize: '13.2px',
+      fontSize: '14.52px',
     },
     '.cm-scroller': {
       fontFamily: 'inherit',

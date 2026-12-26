@@ -1,3 +1,5 @@
+import { UI_ZOOM } from '../../shared/ui.mjs';
+
 export interface RatioStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -11,8 +13,8 @@ const MAX_EDITOR_RATIO = 0.8;
 const DEFAULT_CONSOLE_RATIO = 0.2;
 const MIN_CONSOLE_RATIO = 0.08;
 const MAX_CONSOLE_RATIO = 0.6;
-const MIN_CONSOLE_HEIGHT = 88;
-const MIN_CODE_HEIGHT = 120;
+const MIN_CONSOLE_HEIGHT = 88 * UI_ZOOM;
+const MIN_CODE_HEIGHT = 120 * UI_ZOOM;
 const KEYBOARD_STEP = 0.02;
 
 function defaultStorage(): RatioStorage | null {

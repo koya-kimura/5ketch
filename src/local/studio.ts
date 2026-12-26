@@ -61,7 +61,7 @@ import type { AssetInfo, AssetUsage, LibraryEntry, LocalPanel, SketchMeta, View 
 import { copyToClipboard, createSketchFrame, el, previewUrl, showToast } from '../app/util';
 import '../styles/studio.css';
 import { api, errorText } from './api';
-import { showConfirmModal } from './confirm-modal';
+import { showConfirmModal, showPromptModal } from './modal';
 import { createConsolePanel } from './console-panel';
 import {
   editorTheme,
@@ -73,6 +73,7 @@ import { mountLayoutResizers } from './layout-resize';
 import { QuickPick, type QuickPickItem } from './quick-pick';
 import { SHORTCUT_GROUPS, keyLabel, shortcutText } from './shortcuts';
 import { captureAndSaveThumbnail } from './thumbnail';
+import { UI_ZOOM } from '../../shared/ui.mjs';
 
 type Mode = 'code' | 'split' | 'full';
 
@@ -449,7 +450,7 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   function fitTitleWidth(): void {
     titleMeasure.textContent = titleInput.value || ' ';
-    const width = titleMeasure.getBoundingClientRect().width;
+    const width = titleMeasure.getBoundingClientRect().width / UI_ZOOM;
     titleInput.style.width = `${Math.min(320, Math.max(80, Math.ceil(width) + 13))}px`;
   }
 
@@ -815,7 +816,12 @@ export async function createStudio(sketchId: string): Promise<View> {
       return;
     }
     const dirty = fileDirty(name);
-    if (!window.confirm(`Delete ${name}${dirty ? ' (unsaved changes)' : ''}?`)) return;
+    const confirmed = await showConfirmModal({
+      title: 'DELETE FILE',
+      message: `Delete ${name}${dirty ? ' with unsaved changes' : ''}? This cannot be undone.`,
+      confirmLabel: 'DELETE',
+    });
+    if (!confirmed) return;
     if (await removeFileTab(name)) showToast(`DELETED: ${name}`);
   }
 
@@ -1240,7 +1246,12 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   async function handleDeleteSketch(): Promise<void> {
-    if (!window.confirm(`Delete sketch "${meta.title}" (${id})? This cannot be undone.`)) return;
+    const confirmed = await showConfirmModal({
+      title: 'DELETE SKETCH',
+      message: `Delete sketch "${meta.title}" (${id})? This cannot be undone.`,
+      confirmLabel: 'DELETE',
+    });
+    if (!confirmed) return;
     try {
       await api.deleteSketch(id);
       deleted = true;
@@ -1257,17 +1268,19 @@ export async function createStudio(sketchId: string): Promise<View> {
   }
 
   function promptLibraryVersion(entry: LibraryEntry): void {
-    const input = window.prompt(
-      `Version for ${entry.name} (MAJOR.MINOR.PATCH)`,
-      normalizeLibVersion(entry.version),
-    );
-    if (input === null) return;
-    const version = input.trim().replace(/^v/i, '');
-    if (!isLibVersion(version)) {
-      showToast('VERSION_ERR');
-      return;
-    }
     void (async () => {
+      const input = await showPromptModal({
+        title: 'SET VERSION',
+        message: `Version for ${entry.name} (MAJOR.MINOR.PATCH)`,
+        initialValue: normalizeLibVersion(entry.version),
+        confirmLabel: 'SET',
+      });
+      if (input === null) return;
+      const version = input.trim().replace(/^v/i, '');
+      if (!isLibVersion(version)) {
+        showToast('VERSION_ERR');
+        return;
+      }
       try {
         const res = await api.setLibraryVersion(entry.id, version);
         registry = res.registry.libraries;
@@ -1653,8 +1666,12 @@ export async function createStudio(sketchId: string): Promise<View> {
     }
     document.body.append(menu);
     const rect = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 4))}px`;
-    menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 4))}px`;
+    const viewWidth = window.innerWidth / UI_ZOOM;
+    const viewHeight = window.innerHeight / UI_ZOOM;
+    const menuWidth = rect.width / UI_ZOOM;
+    const menuHeight = rect.height / UI_ZOOM;
+    menu.style.left = `${Math.max(4, Math.min(x / UI_ZOOM, viewWidth - menuWidth - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y / UI_ZOOM, viewHeight - menuHeight - 4))}px`;
     assetMenuEl = menu;
 
     const onPointerDown = (event: PointerEvent): void => {
@@ -2053,7 +2070,11 @@ export async function createStudio(sketchId: string): Promise<View> {
 
   async function promptNewFolder(): Promise<void> {
     const parentLabel = assetFolder ? `assets/${assetFolder}/` : 'assets/';
-    const name = window.prompt(`New folder name in ${parentLabel}`);
+    const name = await showPromptModal({
+      title: 'NEW FOLDER',
+      message: `Folder name in ${parentLabel}`,
+      confirmLabel: 'CREATE',
+    });
     if (name === null) return;
     const value = name.trim();
     if (!value) return;
@@ -2084,7 +2105,11 @@ export async function createStudio(sketchId: string): Promise<View> {
     if (!(await saveAll())) return;
     try {
       const usage = await api.getAssetUsage(asset.path);
-      const confirmed = window.confirm(usageConfirmLines(usage, `Delete assets/${asset.path}?`).join('\n'));
+      const confirmed = await showConfirmModal({
+        title: 'DELETE ASSET',
+        message: usageConfirmLines(usage, `Delete assets/${asset.path}?`).join('\n'),
+        confirmLabel: 'DELETE',
+      });
       if (!confirmed) return;
       await api.deleteAsset(asset.path);
       await reloadAssetLibrary();
@@ -2101,7 +2126,11 @@ export async function createStudio(sketchId: string): Promise<View> {
       const usage = await api.getAssetUsage(folderPath);
       const count = assets.filter((asset) => asset.path.startsWith(`${folderPath}/`)).length;
       const header = `Delete folder assets/${folderPath}/ (${count} file${count === 1 ? '' : 's'})?`;
-      const confirmed = window.confirm(usageConfirmLines(usage, header).join('\n'));
+      const confirmed = await showConfirmModal({
+        title: 'DELETE FOLDER',
+        message: usageConfirmLines(usage, header).join('\n'),
+        confirmLabel: 'DELETE',
+      });
       if (!confirmed) return;
       await api.deleteAsset(folderPath);
       if (assetFolder === folderPath || assetFolder.startsWith(`${folderPath}/`)) {
@@ -2412,7 +2441,13 @@ export async function createStudio(sketchId: string): Promise<View> {
       if (deleted) return true;
       if (filesDirty() || metaDirty()) {
         const ok = await saveAll();
-        if (!ok) return window.confirm('Some changes could not be saved. Leave anyway?');
+        if (!ok) {
+          return showConfirmModal({
+            title: 'UNSAVED CHANGES',
+            message: 'Some changes could not be saved. Leave anyway?',
+            confirmLabel: 'LEAVE',
+          });
+        }
       }
       return true;
     },

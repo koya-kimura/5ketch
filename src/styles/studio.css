@@ -229,7 +229,7 @@ body.is-resizing-console iframe {
   pointer-events: none !important;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 946px) {
   .studio-view {
     flex-direction: column;
   }
@@ -421,7 +421,7 @@ body.is-resizing-console iframe {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  height: calc(var(--console-ratio, 0.2) * 100vh);
+  height: calc(var(--console-ratio, 0.2) * var(--ui-vh));
   min-height: 88px;
   max-height: calc(100% - 120px);
   background: var(--bg);
@@ -1246,7 +1246,7 @@ body.is-resizing-console iframe {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 12vh 16px 16px;
+  padding: calc(var(--ui-vh) * 0.12) 16px 16px;
   background: color-mix(in srgb, var(--text) 18%, transparent);
   overflow: hidden;
 }
@@ -1255,7 +1255,7 @@ body.is-resizing-console iframe {
   position: relative;
   z-index: 1;
   width: min(600px, 100%);
-  max-height: 72vh;
+  max-height: calc(var(--ui-vh) * 0.72);
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -1401,9 +1401,30 @@ body.is-resizing-console iframe {
 }
 
 .modal-message {
+  max-height: 45vh;
+  overflow-y: auto;
   font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.modal-input {
+  width: 100%;
+  height: 32px;
+  margin-top: 10px;
+  padding: 0 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.modal-input::placeholder {
+  color: var(--muted);
+}
+
+.modal-input:focus {
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
 }
 
 .modal-actions {
