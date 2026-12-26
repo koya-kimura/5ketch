@@ -29,6 +29,7 @@ import {
   foldGutter,
   foldKeymap,
   indentOnInput,
+  indentUnit,
   syntaxHighlighting,
 } from '@codemirror/language';
 import { EditorState, type Extension } from '@codemirror/state';
@@ -62,7 +63,12 @@ import '../styles/studio.css';
 import { api, errorText } from './api';
 import { showConfirmModal } from './confirm-modal';
 import { createConsolePanel } from './console-panel';
-import { editorTheme, jsHighlight, toggleSearchPanel } from './editor-config';
+import {
+  editorTheme,
+  jsHighlight,
+  smartBraceInputHandler,
+  toggleSearchPanel,
+} from './editor-config';
 import { mountLayoutResizers } from './layout-resize';
 import { QuickPick, type QuickPickItem } from './quick-pick';
 import { SHORTCUT_GROUPS, keyLabel, shortcutText } from './shortcuts';
@@ -71,6 +77,33 @@ import { captureAndSaveThumbnail } from './thumbnail';
 type Mode = 'code' | 'split' | 'full';
 
 const MODE_KEY = '5ketch.mode';
+
+function loadPrettierModules() {
+  return Promise.all([
+    import('prettier/standalone'),
+    import('prettier/plugins/babel'),
+    import('prettier/plugins/estree'),
+  ]);
+}
+let prettierModules: ReturnType<typeof loadPrettierModules> | null = null;
+
+function ensurePrettierModules(): ReturnType<typeof loadPrettierModules> {
+  if (!prettierModules) prettierModules = loadPrettierModules();
+  return prettierModules;
+}
+
+async function formatSourceText(source: string, cursorOffset: number) {
+  const [prettier, babelModule, estreeModule] = await ensurePrettierModules();
+  return prettier.formatWithCursor(source, {
+    parser: 'babel',
+    plugins: [babelModule.default, estreeModule.default],
+    cursorOffset,
+    printWidth: 100,
+    tabWidth: 2,
+    singleQuote: true,
+    trailingComma: 'all',
+  });
+}
 
 function cloneMeta(meta: SketchMeta): SketchMeta {
   return {
@@ -483,8 +516,11 @@ export async function createStudio(sketchId: string): Promise<View> {
     }),
     drawSelection(),
     dropCursor(),
+    indentUnit.of('  '),
+    EditorState.tabSize.of(2),
     indentOnInput(),
     bracketMatching(),
+    smartBraceInputHandler,
     closeBrackets(),
     EditorState.allowMultipleSelections.of(true),
     javascript(),
@@ -844,9 +880,49 @@ export async function createStudio(sketchId: string): Promise<View> {
     return saveChain;
   }
 
+  async function formatDirtyFilesForSave(): Promise<boolean> {
+    const dirtyFiles = meta.files.filter(fileDirty);
+    if (dirtyFiles.length === 0) return true;
+    let allFormatted = true;
+    for (const name of dirtyFiles) {
+      const isActive = name === activeFile;
+      const source = isActive ? view.state.doc.toString() : (buffers[name] ?? '');
+      const state = isActive ? view.state : states.get(name);
+      const head = state ? state.selection.main.head : 0;
+      try {
+        const result = await formatSourceText(source, Math.min(head, source.length));
+        if (result.formatted === source) continue;
+        if (activeFile === name) {
+          if (view.state.doc.toString() !== source) continue;
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: result.formatted },
+            selection: { anchor: Math.min(result.cursorOffset, result.formatted.length) },
+            scrollIntoView: true,
+          });
+        } else {
+          buffers[name] = result.formatted;
+          if (state) {
+            states.set(
+              name,
+              state.update({
+                changes: { from: 0, to: state.doc.length, insert: result.formatted },
+                selection: { anchor: Math.min(result.cursorOffset, result.formatted.length) },
+              }).state,
+            );
+          }
+        }
+      } catch (error) {
+        console.warn('[5ketch] format on save failed', error);
+        allFormatted = false;
+      }
+    }
+    return allFormatted;
+  }
+
   async function manualSave(): Promise<void> {
+    const formatted = await formatDirtyFilesForSave();
     const ok = await saveAll();
-    if (ok) showToast('SAVED');
+    if (ok) showToast(formatted ? 'SAVED' : 'SAVED · FORMAT_ERR');
   }
 
   function reloadPreview(): void {
@@ -869,20 +945,7 @@ export async function createStudio(sketchId: string): Promise<View> {
     const source = view.state.doc.toString();
     const head = view.state.selection.main.head;
     try {
-      const [prettier, babelModule, estreeModule] = await Promise.all([
-        import('prettier/standalone'),
-        import('prettier/plugins/babel'),
-        import('prettier/plugins/estree'),
-      ]);
-      const result = await prettier.formatWithCursor(source, {
-        parser: 'babel',
-        plugins: [babelModule.default, estreeModule.default],
-        cursorOffset: head,
-        printWidth: 100,
-        tabWidth: 2,
-        singleQuote: true,
-        trailingComma: 'all',
-      });
+      const result = await formatSourceText(source, head);
       if (!view.dom.isConnected || activeFile !== targetFile) return;
       if (view.state.doc.toString() !== source) {
         showToast('FORMAT_STALE');

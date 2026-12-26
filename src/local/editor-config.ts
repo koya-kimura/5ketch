@@ -3,6 +3,27 @@ import { closeSearchPanel, openSearchPanel, searchPanelOpen } from '@codemirror/
 import { EditorView } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 
+/** Typing `}` on a blank indented line consumes a closing brace already on the next line. */
+export const smartBraceInputHandler = EditorView.inputHandler.of((view, from, to, text) => {
+  if (text !== '}' || from !== to) return false;
+  const { state } = view;
+  if (state.selection.ranges.length !== 1) return false;
+  const line = state.doc.lineAt(from);
+  if (/\S/.test(state.sliceDoc(line.from, from)) || /\S/.test(state.sliceDoc(from, line.to))) return false;
+  if (line.number >= state.doc.lines) return false;
+  const next = state.doc.line(line.number + 1);
+  const nextIndent = /^\s*/.exec(next.text)?.[0] ?? '';
+  if (next.text.charAt(nextIndent.length) !== '}') return false;
+  const removeEnd = next.from + nextIndent.length + 1;
+  view.dispatch({
+    changes: { from: line.from, to: removeEnd, insert: `${nextIndent}}` },
+    selection: { anchor: line.from + nextIndent.length + 1 },
+    scrollIntoView: true,
+    userEvent: 'input.type',
+  });
+  return true;
+});
+
 /** Cmd/Ctrl+F opens the search panel when closed, closes it when already open. */
 export function toggleSearchPanel(target: EditorView): boolean {
   if (searchPanelOpen(target.state)) return closeSearchPanel(target);
