@@ -1,6 +1,6 @@
 {
   "name": "5ketch",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Personal p5.js sketch studio (localhost editor) + static portfolio (GitHub Pages)",
