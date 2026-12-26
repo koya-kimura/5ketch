@@ -819,13 +819,31 @@ export async function createStudio(sketchId: string): Promise<View> {
     const linkedLibraries = registry.filter(
       (entry) => !entry.builtin && meta.libraries.includes(entry.id) && localLibraryMatchesFile(entry, name),
     );
-    const dirty = fileDirty(name);
-    const confirmed = await showConfirmModal({
-      title: 'DELETE FILE',
-      message: `Delete ${name}${dirty ? ' with unsaved changes' : ''}?${linkedLibraries.length > 0 ? ' This also turns off the library in this sketch.' : ''} This cannot be undone.`,
-      confirmLabel: 'DELETE',
-    });
-    if (!confirmed) return;
+    if (linkedLibraries.length > 0) {
+      let edited = false;
+      for (const entry of linkedLibraries) {
+        if (await localLibraryHasEdits(entry, name)) {
+          edited = true;
+          break;
+        }
+      }
+      if (edited) {
+        const discard = await showConfirmModal({
+          title: 'DISCARD LOCAL CHANGES',
+          message: `${name} has local changes that are not in the library snapshot. Deleting this file removes the local copy and discards those changes. It also turns off the library in this sketch.`,
+          confirmLabel: 'DISCARD',
+        });
+        if (!discard) return;
+      }
+    } else {
+      const dirty = fileDirty(name);
+      const confirmed = await showConfirmModal({
+        title: 'DELETE FILE',
+        message: `Delete ${name}${dirty ? ' with unsaved changes' : ''}? This cannot be undone.`,
+        confirmLabel: 'DELETE',
+      });
+      if (!confirmed) return;
+    }
     if (!(await removeFileTab(name))) return;
     if (linkedLibraries.length > 0) {
       const previousLibraries = [...meta.libraries];
