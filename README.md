@@ -171,12 +171,12 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
   p5.js（必須・常に先頭） → ON のライブラリ（libs/registry.json の順。スケッチ内ローカルコピーがあればそのファイル） → コードタブ（files 配列 = タブ順）
   ```
 
-- トップレベルの `const` / `class` / `function` は後続ファイルからそのまま参照できます（例: `sketch.js` から `Easing.outCubic(t)` や別タブの関数を呼ぶ）。
+- トップレベルの `const` / `class` / `function` は後続ファイルからそのまま参照できます（例: `sketch.js` から `Easing.easeOutCubic(t)` や別タブの関数を呼ぶ）。
 - アセットは**全スケッチ共有**です。実行ページは `<base href="../../">` を持つため、作品コード内では `assets/images/foo.png` のような **`assets/` からの相対パス**で参照します（例: `loadImage('assets/images/foo.png')`、`loadJSON('assets/data/items.json')`）。dev では `/assets/...`、GitHub Pages では `/<repo>/assets/...` に解決されます。
 - フォルダ名は `[A-Za-z0-9][A-Za-z0-9_-]*`（40文字まで、最大 8 階層）。アセットのファイル名はアップロード時に URL 安全な ASCII 名へ変換されます（`My Photo (1).PNG` → `My_Photo_1.png`）。同じフォルダ内の同名ファイルは `-2` が付きます。
 - 対応アセット拡張子: `png jpg jpeg gif webp svg ttf otf woff woff2 json csv txt frag vert glsl mp3 wav ogg m4a mp4 webm`（1 ファイル最大 20MB）。`.js` はコードタブへ。
 - 自動書き換えはコード内の `assets/...` 文字列（コメント含む）が対象です。`'assets/images/' + name` やテンプレート補間 `${...}` で組み立てたパス、`libs/` のコード、JSON などのアセット内に書かれたパスは追従しません。フォルダ改名は `assets/<folder>/` プレフィックス一致で配下の静的パスをまとめて更新します。
-- ライブラリ: 同梱の `easing.js` と `p5.sound.js` が最初から登録済みです。自作クラスは `libs/` に `.js` として置くか、コードタブの右クリック（`ADD TO LIBRARY` / `UPDATE LIBRARY`）または `.js` ファイルを LIB パネルへドロップして登録し、各作品の LIB 一覧でチェックボックスを ON にするとグローバルに使えます（例: `libs/easing.js`）。登録はスナップショットで、新規は `v0.1.0` から始まり、内容を更新すると PATCH が自動で上がります（同一内容なら据え置き、`SET VERSION` で手動上書きも可能）。スケッチでチェックを入れるとローカル作業コピーのタブが追加され、編集後はタブの右クリック `UPDATE LIBRARY` で共有ライブラリへ反映できます。LIB から `REMOVE` しても、使用中のスケッチがある場合はそのスナップショットが残り、既存スケッチは動き続けます。リモート URL のライブラリは CDN 等から直接読み込まれます（オフラインでは使えません）。
+- ライブラリ: 同梱の `easing.js` / `cycle.js` / `palette.js` / `clock.js` と `p5.sound.js` が最初から登録済みです（`palette.js` の `getPalette()` は `cycle.js` の `Rand` を使います）。自作クラスは `libs/` に `.js` として置くか、コードタブの右クリック（`ADD TO LIBRARY` / `UPDATE LIBRARY`）または `.js` ファイルを LIB パネルへドロップして登録し、各作品の LIB 一覧でチェックボックスを ON にするとグローバルに使えます（例: `libs/easing.js`）。登録はスナップショットで、新規は `v0.1.0` から始まり、内容を更新すると PATCH が自動で上がります（同一内容なら据え置き、`SET VERSION` で手動上書きも可能）。スケッチでチェックを入れるとローカル作業コピーのタブが追加され、編集後はタブの右クリック `UPDATE LIBRARY` で共有ライブラリへ反映できます。LIB から `REMOVE` しても、使用中のスケッチがある場合はそのスナップショットが残り、既存スケッチは動き続けます。リモート URL のライブラリは CDN 等から直接読み込まれます（オフラインでは使えません）。
 
 ## データ構造
 
@@ -200,7 +200,10 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 │  ├─ p5.js                     # p5 1.11.13 非圧縮（devプレビュー専用・引数チェック有効）
 │  ├─ p5.min.js                 # p5 1.11.13（公開ビルド用, LGPL-2.1, libs/p5.LICENSE.txt）
 │  ├─ p5.sound.min.js           # p5.sound 1.0.1
-│  └─ easing.js                 # 自作グローバルライブラリの例
+│  ├─ easing.js                 # イージング関数
+│  ├─ cycle.js                  # Cycle / Rand
+│  ├─ palette.js                # CUD パレット + getPalette
+│  └─ clock.js                  # Clock
 ├─ shared/                      # ブラウザ / Node 共用の純粋ロジック（検証・実行HTML・ライセンス）
 ├─ server/
 │  ├─ store.mjs                 # ファイル I/O・検証・パス封じ込め・マニフェスト
@@ -211,7 +214,7 @@ Finder から `start.command` をダブルクリックすると、Node.js の確
 │  ├─ styles/base.css           # 公開共通 CSS（共通カラー変数・レイアウト）
 │  └─ styles/studio.css         # ★ローカル専用 CSS
 ├─ scripts/                     # build-static / verify-dist / new-sketch / vendor-p5 / capture-thumbnails
-├─ tests/                       # node:test（検証・ストア・API ガード・Boids 計算・パストラバーサル）
+├─ tests/                       # node:test（検証・ストア・API ガード・Boids / パラメータ / コンソール / リサイズ）
 ├─ .github/workflows/           # ci.yml（PR）/ deploy.yml（main → Pages）
 ├─ start.command                # macOS 用ローカル起動スクリプト（ダブルクリック）
 ├─ AGENTS.md                    # エージェント・将来の自分向けの境界/規約

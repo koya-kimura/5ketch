@@ -64,7 +64,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     assert.equal(manifest.sketches[0].previewUrl, `sketches/${id}/__preview.html`);
     assert.equal(manifest.sketches[0].thumbUrl, `sketches/${id}/thumb.webp`);
     assert.deepEqual(manifest.sketches[0].localLibraries, [
-      { name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0' },
+      { name: 'easing.js', src: 'libs/easing.js', version: '0.1.0' },
     ]);
 
     const previewRes = await fetch(`${base}/sketches/${id}/__preview.html`);
@@ -506,7 +506,7 @@ test('local middleware: API needs local header, read-only routes behave, editor 
     const manifestAfterRetire = await (await fetch(`${base}/data/sketches.json`)).json();
     assert.deepEqual(
       manifestAfterRetire.sketches.find((sketch) => sketch.id === id).localLibraries,
-      [{ name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0' }],
+      [{ name: 'easing.js', src: 'libs/easing.js', version: '0.1.0' }],
     );
 
     const delSketch = await fetch(`${base}/api/sketches/${newId}`, {

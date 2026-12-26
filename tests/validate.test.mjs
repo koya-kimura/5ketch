@@ -26,9 +26,11 @@ import {
   normalizeMeta,
   normalizeRegistry,
   findLibraryByFileName,
+  localLibraryFileName,
+  localLibraryMatchesFile,
   libraryNameFromUrl,
 } from '../shared/validate.mjs';
-import { localLibrarySources, runtimeLibs, renderRuntimeHtml } from '../shared/runtime.mjs';
+import { localLibrarySources, runtimeLibs, runtimeScriptPlan, renderRuntimeHtml } from '../shared/runtime.mjs';
 
 test('id and file name validators reject traversal and malformed names', () => {
   assert.equal(isSketchId('2026-12-24-lattice'), true);
@@ -102,6 +104,7 @@ test('asset / code / library names are sanitized into URL-safe names', () => {
   assert.equal(sanitizeLibFileName('../../evil.js'), 'evil.js');
   assert.equal(sanitizeLibFileName('My Lib'), 'my_lib.js');
   assert.equal(sanitizeLibFileName('Easing.JS'), 'easing.js');
+  assert.equal(sanitizeLibFileName('Cycle.js'), 'cycle.js');
   assert.equal(sanitizeLibraryId('Easing.js', new Set()), 'easing');
   assert.equal(sanitizeLibraryId('Easing.js', new Set(['easing'])), 'easing-2');
   assert.equal(sanitizeLibraryId('p5.sound.min.js', new Set()), 'p5-sound-min');
@@ -195,12 +198,39 @@ test('normalizeRegistry keeps p5 first/builtin and validates entries', () => {
   assert.equal(findLibraryByFileName(registry.libraries, 'missing.js'), null);
 });
 
+test('local library tab naming/matching is lowercase and override plan uses the sketch copy', () => {
+  const entry = { id: 'easing', name: 'easing.js', src: 'libs/easing.js', builtin: false };
+  assert.equal(localLibraryFileName(entry), 'easing.js');
+  assert.equal(localLibraryMatchesFile(entry, 'Easing.js'), true);
+  assert.equal(localLibraryMatchesFile(entry, 'other.js'), false);
+  assert.equal(
+    localLibraryFileName({ id: 'p5-sound', name: 'p5.sound.js', src: 'libs/p5.sound.min.js', builtin: false }),
+    'p5.sound.js',
+  );
+  const registry = normalizeRegistry({
+    libraries: [
+      { id: 'p5', name: 'p5.js', src: 'libs/p5.min.js', builtin: true },
+      { id: 'easing', name: 'easing.js', src: 'libs/easing.js', version: '0.1.0' },
+    ],
+  });
+  const plan = runtimeScriptPlan(registry, {
+    id: '2026-12-24-test',
+    libraries: ['easing'],
+    files: ['sketch.js', 'Easing.js'],
+  });
+  assert.deepEqual(
+    plan.libraries.map((lib) => lib.src),
+    ['libs/p5.min.js', 'sketches/2026-12-24-test/Easing.js'],
+  );
+  assert.deepEqual(plan.files, ['sketch.js']);
+});
+
 test('runtime keeps p5 -> enabled libs -> tabs order and escapes attributes', () => {
   const registry = normalizeRegistry({
     libraries: [
       { id: 'p5', name: 'p5.js', src: 'libs/p5.min.js', builtin: true },
       { id: 'p5-sound', name: 'p5.sound.js', src: 'libs/p5.sound.min.js' },
-      { id: 'easing', name: 'Easing.js', src: 'libs/easing.js' },
+      { id: 'easing', name: 'easing.js', src: 'libs/easing.js' },
       { id: 'remote', name: 'Remote', url: 'https://example.com/lib.js?a=1&b=2' },
     ],
   });
@@ -209,7 +239,7 @@ test('runtime keeps p5 -> enabled libs -> tabs order and escapes attributes', ()
     libs.map((lib) => lib.src),
     ['libs/p5.min.js', 'libs/easing.js', 'https://example.com/lib.js?a=1&b=2'],
   );
-  assert.deepEqual(localLibrarySources(libs), [{ name: 'Easing.js', src: 'libs/easing.js', version: '0.1.0' }]);
+  assert.deepEqual(localLibrarySources(libs), [{ name: 'easing.js', src: 'libs/easing.js', version: '0.1.0' }]);
   const html = renderRuntimeHtml({
     id: '2026-12-24-test',
     title: '<My "Sketch">',

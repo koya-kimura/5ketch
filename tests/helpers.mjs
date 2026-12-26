@@ -24,7 +24,7 @@ export function makeFixture() {
         libraries: [
           { id: 'p5', name: 'p5.js', src: 'libs/p5.min.js', version: '1.11.13', builtin: true },
           { id: 'p5-sound', name: 'p5.sound.js', src: 'libs/p5.sound.min.js', version: '1.0.1', builtin: false },
-          { id: 'easing', name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0', builtin: false },
+          { id: 'easing', name: 'easing.js', src: 'libs/easing.js', version: '0.1.0', builtin: false },
         ],
       },
       null,

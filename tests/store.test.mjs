@@ -388,7 +388,7 @@ test('libraries: add local/remote, update, remove cleans sketches, builtin is pr
     assert.equal(easingUpdated.changed, true);
     assert.equal(easingUpdated.entry.id, 'easing');
     assert.equal(easingUpdated.entry.src, 'libs/easing.js');
-    assert.equal(easingUpdated.entry.version, '1.0.1');
+    assert.equal(easingUpdated.entry.version, '0.1.1');
     assert.equal(readRegistry(fx.root).libraries.filter((l) => l.id === 'easing').length, 1);
     assert.equal(fs.readFileSync(path.join(fx.root, 'libs', 'easing.js'), 'utf8'), 'const Easing = { v: 2 };\n');
 
@@ -518,21 +518,21 @@ test('sketch-local library copy overrides the shared library at runtime and in m
     const sketch = createSketch(fx.root, { title: 'Local Lib Copy', date: new Date(2026, 11, 24) });
     const id = sketch.meta.id;
     saveSketchMeta(fx.root, id, { libraries: ['easing'] });
-    createSketchFile(fx.root, id, { name: 'Easing.js', content: 'const Easing = { local: true };\n' });
+    createSketchFile(fx.root, id, { name: 'easing.js', content: 'const Easing = { local: true };\n' });
 
     const html = buildRuntimePreviewHtml(fx.root, id);
     const srcs = [...html.matchAll(/<script src="([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
-    assert.deepEqual(srcs, ['libs/p5.js', `sketches/${id}/Easing.js`, `sketches/${id}/sketch.js`]);
+    assert.deepEqual(srcs, ['libs/p5.js', `sketches/${id}/easing.js`, `sketches/${id}/sketch.js`]);
     assert.equal(html.includes('libs/easing.js'), false);
 
     const devEntry = buildManifest(fx.root, { mode: 'dev' }).sketches.find((s) => s.id === id);
     assert.deepEqual(devEntry.localLibraries, []);
-    assert.deepEqual(devEntry.files, ['sketch.js', 'Easing.js']);
+    assert.deepEqual(devEntry.files, ['sketch.js', 'easing.js']);
 
     saveSketchMeta(fx.root, id, { public: true });
     const pubEntry = buildManifest(fx.root, { mode: 'public' }).sketches.find((s) => s.id === id);
     assert.deepEqual(pubEntry.localLibraries, []);
-    assert.equal(pubEntry.files.includes('Easing.js'), true);
+    assert.equal(pubEntry.files.includes('easing.js'), true);
   } finally {
     fx.cleanup();
   }
@@ -587,14 +587,14 @@ test('manifest exposes enabled local library sources without builtin p5 or remot
     saveSketchMeta(fx.root, sketch.meta.id, { libraries: ['easing', 'my-lib', 'remote'] });
     const entry = buildManifest(fx.root, { mode: 'public' }).sketches.find((s) => s.id === sketch.meta.id);
     assert.deepEqual(entry.localLibraries, [
-      { name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0' },
+      { name: 'easing.js', src: 'libs/easing.js', version: '0.1.0' },
       { name: 'my_lib.js', src: 'libs/my_lib.js', version: '0.1.0' },
     ]);
     assert.equal(JSON.stringify(entry.localLibraries).includes('p5'), false);
     const draft = createSketch(fx.root, { title: 'Draft Libs', date: new Date(2026, 11, 25) });
     saveSketchMeta(fx.root, draft.meta.id, { libraries: ['easing'] });
     const devEntry = buildManifest(fx.root, { mode: 'dev' }).sketches.find((s) => s.id === draft.meta.id);
-    assert.deepEqual(devEntry.localLibraries, [{ name: 'Easing.js', src: 'libs/easing.js', version: '1.0.0' }]);
+    assert.deepEqual(devEntry.localLibraries, [{ name: 'easing.js', src: 'libs/easing.js', version: '0.1.0' }]);
     assert.equal(JSON.stringify(buildManifest(fx.root, { mode: 'public' })).includes(draft.meta.id), false);
   } finally {
     fx.cleanup();
