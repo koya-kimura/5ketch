@@ -1,0 +1,13 @@
+{
+  "id": "2026-12-26-sketch",
+  "title": "untitled",
+  "createdAt": "2026-12-26",
+  "tags": [],
+  "license": "ARR",
+  "public": false,
+  "showCode": true,
+  "libraries": [],
+  "files": [
+    "sketch.js"
+  ]
+}

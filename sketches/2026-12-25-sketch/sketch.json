@@ -1,13 +1,16 @@
 {
   "id": "2026-12-25-sketch",
-  "title": "untitled",
+  "title": "first",
   "createdAt": "2026-12-25",
   "tags": [],
-  "license": "ARR",
-  "public": false,
+  "license": "MIT",
+  "public": true,
   "showCode": true,
-  "libraries": [],
+  "libraries": [
+    "easing"
+  ],
   "files": [
-    "sketch.js"
+    "sketch.js",
+    "easing.js"
   ]
 }
